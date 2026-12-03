@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0d13">
-<title>찬양 MR 스튜디오 · CCM · 찬송가 · 신의악단</title>
-<meta name="description" content="코드 진행 기반 실시간 반주와 노래방 자막으로 찬양·CCM MR을 연습하는 스튜디오. 신의악단·감동주의·소름주의 편곡과 내 MR 파일 플레이어.">
+<title>찬양 MR 스튜디오 · 새찬송가 645장 · 성경 · 신의악단</title>
+<meta name="description" content="코드 진행 기반 실시간 반주와 노래방 자막으로 찬양·CCM MR을 연습하는 스튜디오. 새찬송가 645장 검색·반주와 개역한글 성경 읽기(음성 낭독·검색·북마크)를 함께 담았습니다.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230d1018'/><text y='68' x='50' font-size='56' text-anchor='middle' fill='%23ffc86b'>♪</text></svg>">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
@@ -38,12 +38,18 @@
     </div>
   </header>
 
+  <nav class="appnav" role="tablist" aria-label="화면 전환">
+    <button class="navbtn active" data-view="studio" role="tab" aria-selected="true"><span>🎹</span>연주</button>
+    <button class="navbtn" data-view="hymnal" role="tab" aria-selected="false"><span>📖</span>찬송가 <b>645</b></button>
+    <button class="navbtn" data-view="bible" role="tab" aria-selected="false"><span>📖</span>성경</button>
+  </nav>
+
   <div class="notice-bar" role="note">
     <span class="notice-ico">🎵</span>
-    <p><strong>저작권 안내</strong> · 내장 반주는 코드 진행 기반 실시간 신스 반주이며, 보유하신 MR 파일도 불러와 연습할 수 있습니다. CCM 곡은 가사 대신 코드·섹션을 수록했고, 가사를 붙여넣으면 노래방 자막이 자동으로 만들어집니다.</p>
+    <p><strong>저작권 안내</strong> · 내장 반주는 코드 진행 기반 실시간 신스 반주이며, 보유하신 MR 파일도 불러와 연습할 수 있습니다. CCM 곡은 가사 대신 코드·섹션을 수록했고, 가사를 붙여넣으면 노래방 자막이 자동으로 만들어집니다. 새찬송가 645장은 가사 없이 조·박자·기본 반주 코드를, 성경은 퍼블릭 도메인 개역한글판 본문을 담았습니다.</p>
   </div>
 
-  <main class="layout">
+  <main class="layout" id="viewStudio">
 
     <!-- ─────────── 곡 라이브러리 ─────────── -->
     <aside class="panel library" id="libraryPanel">
@@ -249,8 +255,87 @@
     </aside>
   </main>
 
+  <!-- ─────────── 새찬송가 645장 ─────────── -->
+  <main class="hymnal-wrap" id="viewHymnal" hidden>
+    <aside class="panel hymn-side">
+      <div class="panel-head">
+        <h2>새찬송가 645장</h2>
+        <span class="count" id="hymnCount">645장</span>
+      </div>
+      <div class="hymn-search">
+        <span class="search-ico">⌕</span>
+        <input id="hymnSearch" type="search" placeholder="장 번호 · 제목 · 주제" autocomplete="off" aria-label="찬송가 검색">
+        <button id="hymnClear" class="search-clear" aria-label="검색 지우기" hidden>✕</button>
+      </div>
+      <div class="chips" id="hymnCats"></div>
+      <div class="hymn-list" id="hymnList">
+        <p class="empty-hint">찬송가 목록을 불러오는 중…</p>
+      </div>
+      <button class="btn btn-ghost full" id="hymnMore" hidden>더 보기</button>
+    </aside>
+    <section class="panel hymn-main">
+      <div class="hymn-detail" id="hymnDetail">
+        <div class="hymn-empty">
+          <span class="big">📖</span>
+          <h2>새찬송가 645장</h2>
+          <p>장 번호(<b>305</b>)나 제목으로 찾아 보세요. 조·박자에 맞춘 기본 반주로 바로 연습할 수 있고,<br>‘▶’를 누르면 연주 화면에서 즉시 반주가 시작됩니다.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ─────────── 성경 (개역한글) ─────────── -->
+  <main class="bible-wrap" id="viewBible" hidden>
+    <aside class="panel bible-side">
+      <div class="panel-head">
+        <h2>성경</h2>
+        <span class="count" id="bibleCount">66권</span>
+      </div>
+      <div class="bible-search">
+        <span class="search-ico">⌕</span>
+        <input id="bibleSearch" type="search" placeholder="구절 검색 · 사랑, 시편 23" autocomplete="off" aria-label="성경 검색">
+        <button id="bibleSearchGo" class="mini">검색</button>
+      </div>
+      <div class="bible-side-tabs" role="tablist" aria-label="성경 목록">
+        <button class="active" data-btab="old" role="tab">구약 39</button>
+        <button data-btab="new" role="tab">신약 27</button>
+        <button data-btab="bm" role="tab">🔖 <span id="bmCount">0</span></button>
+      </div>
+      <div class="book-list" id="bookList"><p class="empty-hint">성경을 불러오는 중…</p></div>
+      <div class="bible-results" id="bibleResults" hidden></div>
+    </aside>
+    <section class="panel bible-main" id="bibleMain" data-fs="md">
+      <div class="bible-toolbar">
+        <div class="ch-nav">
+          <button id="biblePrevCh" class="step-btn" aria-label="이전 장">◀</button>
+          <select id="bibleBook" class="select" aria-label="성경 책"></select>
+          <select id="bibleChapter" class="select" aria-label="장"></select>
+          <button id="bibleNextCh" class="step-btn" aria-label="다음 장">▶</button>
+        </div>
+        <div class="bible-tools">
+          <div class="font-size" role="group" aria-label="글자 크기">
+            <button data-fs="sm" title="작게">가</button>
+            <button data-fs="md" class="active" title="보통">가</button>
+            <button data-fs="lg" title="크게">가</button>
+            <button data-fs="xl" title="아주 크게">가</button>
+          </div>
+          <button id="bibleTtsBtn" class="btn btn-gold"><span class="ico">🔊</span><span class="tts-label">읽어주기</span></button>
+          <button id="bibleStopBtn" class="mini" title="읽기 정지">■</button>
+        </div>
+      </div>
+      <div class="today-verse" id="todayVerse" hidden></div>
+      <div class="chapter-head">
+        <h2 id="bibleTitle">창세기 1장</h2>
+        <span id="bibleSub" class="hint tiny"></span>
+      </div>
+      <div class="chapter-chips" id="chapterChips"></div>
+      <div class="verses" id="verseList"></div>
+      <p class="bible-foot">성경전서 <b>개역한글판</b>(KRV, 1961) · 대한성서공회 저작재산권 보호기간 만료(퍼블릭 도메인) · 본문 무수정</p>
+    </section>
+  </main>
+
   <footer class="footer">
-    <p><b>저작권 안내</b> · 내장 반주는 코드 진행 기반 실시간 신스 반주이며, 보유하신 MR 파일도 불러와 연습할 수 있습니다. 찬송가는 퍼블릭 도메인 가사를, CCM은 코드 진행과 섹션 정보를 수록했습니다. 유튜브 MR 검색은 원곡 반주를 찾아 듣기 위한 링크입니다.</p>
+    <p><b>저작권 안내</b> · 내장 반주는 코드 진행 기반 실시간 신스 반주이며, 보유하신 MR 파일도 불러와 연습할 수 있습니다. 새찬송가 645장은 장 번호·제목·조·박자와 기본 반주 코드만 수록했고 가사는 싣지 않았습니다(가사 칸에 붙여넣어 자막으로 사용). 성경은 저작재산권이 만료된 개역한글판(1961) 본문입니다. 유튜브 MR 검색은 원곡 반주를 찾아 듣기 위한 링크입니다.</p>
     <p class="tiny">찬양 MR 스튜디오 · made for 예배와 연습 · <span id="footerBuild">v1.0</span> · 단축키: <b>Space</b> 재생/정지 · <b>↑ ↓</b> 키 이조</p>
   </footer>
 </div>

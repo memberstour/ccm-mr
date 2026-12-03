@@ -1164,3 +1164,504 @@ body[data-theme="light"] .toast { background: #fffdf8; color: #7c4504; }
 @media (prefers-reduced-motion: reduce) {
   * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
+
+/* ══════════════════════════════════════════════════════════
+   화면 전환 탭 · 새찬송가 645장 · 성경
+   ══════════════════════════════════════════════════════════ */
+
+/* ── 상단 화면 탭 ────────────────────────────────────── */
+.appnav {
+  display: flex;
+  gap: 6px;
+  padding: 0 4px 12px;
+  flex-wrap: wrap;
+}
+.navbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 15px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text-soft);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all .16s;
+}
+.navbtn span { font-size: 15px; }
+.navbtn b { font-family: var(--mono); font-size: 10px; color: var(--muted); border: 1px solid var(--line); border-radius: 5px; padding: 1px 4px; }
+.navbtn:hover { border-color: var(--line-strong); color: var(--text); }
+.navbtn.active {
+  background: linear-gradient(120deg, rgba(255, 200, 107, 0.2), rgba(255, 160, 70, 0.06));
+  border-color: rgba(255, 200, 107, 0.55);
+  color: var(--gold);
+}
+.navbtn.active b { color: var(--gold); border-color: rgba(255, 200, 107, 0.4); }
+
+body[data-view="hymnal"] .topbar-search,
+body[data-view="bible"] .topbar-search { display: none; }
+
+/* ── 새찬송가 ────────────────────────────────────────── */
+.hymnal-wrap,
+.bible-wrap {
+  display: grid;
+  grid-template-columns: minmax(250px, 320px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.hymn-side,
+.bible-side {
+  position: sticky;
+  top: 12px;
+  max-height: calc(100vh - 24px);
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 12px;
+}
+
+.hymn-search,
+.bible-search {
+  position: relative;
+  margin: 0 12px 10px;
+}
+.hymn-search input,
+.bible-search input {
+  width: 100%;
+  height: 40px;
+  padding: 0 36px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 13.4px;
+  outline: none;
+}
+.hymn-search input:focus,
+.bible-search input:focus {
+  border-color: rgba(255, 200, 107, 0.55);
+  box-shadow: 0 0 0 3px rgba(255, 200, 107, 0.12);
+}
+.hymn-search input::-webkit-search-cancel-button,
+.bible-search input::-webkit-search-cancel-button { display: none; }
+.bible-search input { padding-right: 62px; }
+.bible-search .mini { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); }
+
+.hymn-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 0 8px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 120px;
+  max-height: calc(100vh - 250px);
+  scrollbar-width: thin;
+}
+.hymn-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 7px 8px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: background .14s, border-color .14s;
+}
+.hymn-item:hover { background: rgba(255, 255, 255, 0.045); border-color: var(--line); }
+body[data-theme="light"] .hymn-item:hover { background: rgba(0, 0, 0, 0.035); }
+.hymn-item.active {
+  background: linear-gradient(100deg, rgba(255, 200, 107, 0.16), rgba(255, 200, 107, 0.03));
+  border-color: rgba(255, 200, 107, 0.45);
+}
+.h-no {
+  flex: 0 0 40px;
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--gold);
+  font-weight: 700;
+}
+.h-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.h-title { font-size: 13.4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.h-meta { font-size: 10.8px; color: var(--muted); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.h-play {
+  flex: 0 0 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  font-size: 10px;
+  color: var(--gold);
+  border: 1px solid rgba(255, 200, 107, 0.3);
+  background: var(--gold-soft);
+  opacity: 0.55;
+  transition: opacity .14s, transform .14s;
+}
+.hymn-item:hover .h-play { opacity: 1; }
+.h-play:hover { transform: scale(1.08); }
+#hymnMore { margin: 6px 12px 0; width: auto; }
+
+.hymn-main { padding: 18px 20px 24px; min-height: 320px; }
+.hymn-empty { text-align: center; padding: 46px 20px; color: var(--muted); }
+.hymn-empty .big { font-size: 40px; display: block; margin-bottom: 12px; }
+.hymn-empty h2 { color: var(--text); font-size: 19px; margin: 0 0 8px; }
+.hymn-empty p { font-size: 13px; line-height: 1.7; margin: 0; }
+
+.hd-top { display: flex; align-items: center; gap: 16px; margin-bottom: 14px; flex-wrap: wrap; }
+.hd-no {
+  flex: 0 0 auto;
+  min-width: 74px;
+  height: 74px;
+  padding: 0 10px;
+  display: grid;
+  place-items: center;
+  border-radius: 18px;
+  font-family: var(--mono);
+  font-size: 28px;
+  font-weight: 700;
+  color: #1a1206;
+  background: linear-gradient(145deg, #ffd98f, #ff9f45);
+  box-shadow: 0 12px 28px rgba(255, 160, 70, 0.3);
+}
+.hd-title-wrap { flex: 1 1 220px; min-width: 0; }
+.hd-cat { margin: 0 0 4px; font-size: 11.5px; letter-spacing: 0.04em; color: var(--muted); }
+.hd-title-wrap h2 { margin: 0; font-size: clamp(20px, 3.2vw, 27px); letter-spacing: -0.02em; line-height: 1.25; }
+.hd-nav { display: flex; gap: 6px; }
+.hd-badges { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+.hd-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+.hd-actions .btn { height: 42px; }
+.badge.hymn { color: #a6e3b0; border-color: rgba(120, 220, 150, 0.35); background: rgba(70, 200, 120, 0.1); }
+body[data-theme="light"] .badge.hymn { color: #146b34; }
+
+.hd-chords { display: flex; flex-direction: column; gap: 16px; }
+.hd-sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 7px; }
+.hd-sec-head b { font-size: 12.5px; color: var(--text-soft); }
+.hd-sec-head small { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
+.hd-bars { display: flex; gap: 6px; flex-wrap: wrap; }
+.hd-bar {
+  min-width: 52px;
+  padding: 9px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  text-align: center;
+}
+.hd-bar b { display: block; font-family: var(--mono); font-size: 13px; color: var(--gold); }
+.hd-bar small { font-family: var(--mono); font-size: 9px; color: var(--muted); }
+.hd-tip { margin-top: 18px; line-height: 1.7; }
+
+/* ── 성경 ────────────────────────────────────────────── */
+.bible-side-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 12px 10px;
+}
+.bible-side-tabs button {
+  flex: 1 1 0;
+  height: 32px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text-soft);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.bible-side-tabs button.active { background: var(--gold-soft); border-color: rgba(255, 200, 107, 0.5); color: var(--gold); }
+.bible-side-tabs span { font-family: var(--mono); font-size: 10.5px; }
+
+.book-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 0 8px 4px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  align-content: start;
+  max-height: calc(100vh - 250px);
+  scrollbar-width: thin;
+}
+.book-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 8px 9px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-soft);
+  font: inherit;
+  font-size: 12.6px;
+  text-align: left;
+  cursor: pointer;
+}
+.book-item:hover { background: rgba(255, 255, 255, 0.045); border-color: var(--line); }
+body[data-theme="light"] .book-item:hover { background: rgba(0, 0, 0, 0.035); }
+.book-item.active { background: var(--gold-soft); border-color: rgba(255, 200, 107, 0.45); color: var(--gold); }
+.bi-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bi-ch { font-family: var(--mono); font-size: 9.5px; color: var(--muted); flex: 0 0 auto; }
+
+.bible-results {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 0 10px 4px;
+  max-height: calc(100vh - 250px);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.results-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 2px 8px;
+  font-size: 12px;
+  color: var(--muted);
+  position: sticky;
+  top: 0;
+  background: var(--panel-solid);
+  z-index: 1;
+}
+.results-head b { color: var(--gold); font-family: var(--mono); }
+.result-item {
+  text-align: left;
+  padding: 8px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text-soft);
+  font: inherit;
+  cursor: pointer;
+}
+.result-item:hover { border-color: rgba(255, 200, 107, 0.45); background: var(--gold-soft); }
+.r-ref { display: block; font-family: var(--mono); font-size: 10.5px; color: var(--gold); margin-bottom: 3px; }
+.r-text { display: block; font-size: 12.2px; line-height: 1.5; color: var(--text-soft); }
+
+.bm-item {
+  grid-column: 1 / -1;
+  position: relative;
+  text-align: left;
+  padding: 9px 26px 9px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text-soft);
+  font: inherit;
+  cursor: pointer;
+}
+.bm-item:hover { border-color: rgba(255, 200, 107, 0.45); background: var(--gold-soft); }
+.bm-ref { display: block; font-family: var(--mono); font-size: 10.5px; color: var(--gold); margin-bottom: 3px; }
+.bm-text { display: block; font-size: 12px; color: var(--muted); line-height: 1.5; }
+.bm-del { position: absolute; right: 6px; top: 8px; font-size: 11px; color: var(--muted); padding: 4px; }
+
+.bible-main { padding: 14px 18px 26px; }
+.bible-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.ch-nav { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.bible-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.font-size { display: flex; gap: 2px; border: 1px solid var(--line); border-radius: 10px; padding: 2px; }
+.font-size button {
+  width: 30px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+  line-height: 1;
+}
+.font-size button[data-fs="sm"] { font-size: 11px; }
+.font-size button[data-fs="md"] { font-size: 14px; }
+.font-size button[data-fs="lg"] { font-size: 17px; }
+.font-size button[data-fs="xl"] { font-size: 20px; }
+.font-size button.active { background: var(--gold-soft); color: var(--gold); }
+#bibleTtsBtn.playing { box-shadow: 0 0 0 3px rgba(255, 200, 107, 0.18); }
+
+.today-verse {
+  position: relative;
+  margin: 14px 0 4px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 200, 107, 0.32);
+  background: linear-gradient(120deg, rgba(255, 200, 107, 0.12), rgba(255, 160, 70, 0.02) 70%);
+}
+.tv-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.tv-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #1a1206;
+  background: linear-gradient(145deg, #ffd98f, #ff9f45);
+  border-radius: 999px;
+  padding: 3px 9px;
+}
+.tv-date { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+.tv-close { margin-left: auto; border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 12px; padding: 4px; }
+.tv-text { margin: 0 0 8px; font-size: 15px; line-height: 1.7; color: var(--text); font-weight: 600; }
+.tv-foot { display: flex; align-items: center; gap: 10px; }
+.tv-ref { font-family: var(--mono); font-size: 11.5px; color: var(--gold); }
+
+.chapter-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 16px 0 10px; }
+.chapter-head h2 { margin: 0; font-size: clamp(19px, 2.6vw, 24px); letter-spacing: -0.02em; }
+.chapter-chips {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding-bottom: 10px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+  scrollbar-width: thin;
+}
+.ch-chip {
+  flex: 0 0 auto;
+  min-width: 32px;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.ch-chip:hover { border-color: var(--line-strong); color: var(--text); }
+.ch-chip.active { background: var(--gold-soft); border-color: rgba(255, 200, 107, 0.55); color: var(--gold); }
+
+.verses { padding-top: 6px; }
+.verse {
+  position: relative;
+  margin: 0;
+  padding: 7px 78px 7px 34px;
+  border-radius: 9px;
+  line-height: 1.85;
+  color: var(--text-soft);
+  transition: background .18s, box-shadow .18s;
+}
+.bible-main[data-fs="sm"] .verse { font-size: 15px; }
+.bible-main[data-fs="md"] .verse { font-size: 17.5px; }
+.bible-main[data-fs="lg"] .verse { font-size: 21px; line-height: 1.9; }
+.bible-main[data-fs="xl"] .verse { font-size: 26px; line-height: 1.85; }
+.verse .vnum {
+  position: absolute;
+  left: 2px;
+  top: 8px;
+  width: 26px;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--gold);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  text-align: right;
+  cursor: pointer;
+}
+.verse .vnum:hover { background: var(--gold-soft); }
+.verse:hover { background: rgba(255, 255, 255, 0.035); }
+body[data-theme="light"] .verse:hover { background: rgba(0, 0, 0, 0.03); }
+.verse.hl { background: rgba(255, 214, 120, 0.16); box-shadow: inset 3px 0 0 rgba(255, 200, 107, 0.75); }
+body[data-theme="light"] .verse.hl { background: rgba(255, 206, 96, 0.3); }
+.verse.selected { box-shadow: inset 0 0 0 1px rgba(255, 200, 107, 0.5); }
+.verse.speaking { background: rgba(255, 200, 107, 0.2); box-shadow: inset 3px 0 0 var(--gold-2); }
+.verse.flash { animation: verseFlash 1.5s ease; }
+@keyframes verseFlash {
+  0%, 100% { background: transparent; }
+  15%, 60% { background: rgba(255, 200, 107, 0.32); }
+}
+.verse.bm .vnum::after { content: "🔖"; font-size: 8px; position: absolute; left: -1px; top: -6px; }
+.vops {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity .15s;
+}
+.verse:hover .vops, .verse:focus-within .vops { opacity: 1; }
+.vops button {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text-soft);
+  font-size: 11px;
+  cursor: pointer;
+  line-height: 1;
+}
+.vops button:hover { border-color: rgba(255, 200, 107, 0.5); color: var(--gold); }
+.bible-foot { margin: 22px 0 0; font-size: 10.6px; color: var(--muted); text-align: center; line-height: 1.7; }
+.bible-foot b { color: var(--text-soft); }
+
+/* ── 신규 화면 반응형 ────────────────────────────────── */
+@media (max-width: 900px) {
+  .hymnal-wrap, .bible-wrap { grid-template-columns: minmax(0, 1fr); }
+  .hymn-side, .bible-side { position: static; max-height: none; }
+  .hymn-list, .book-list, .bible-results { max-height: 300px; }
+  .bible-main { padding: 12px 12px 22px; }
+  .hd-no { min-width: 58px; height: 58px; font-size: 22px; border-radius: 14px; }
+  .verse { padding-right: 34px; }
+  .vops { opacity: 0.7; position: static; transform: none; display: inline-flex; margin-left: 4px; vertical-align: middle; }
+}
+
+@media (max-width: 620px) {
+  .appnav { padding-bottom: 10px; gap: 5px; }
+  .navbtn { height: 34px; padding: 0 11px; font-size: 12.4px; }
+  .navbtn b { display: none; }
+  .hymn-main { padding: 14px 12px 20px; }
+  .hd-actions .btn { flex: 1 1 44%; justify-content: center; }
+  .hd-bars { gap: 4px; }
+  .hd-bar { min-width: 44px; padding: 7px 6px; }
+  .hd-bar b { font-size: 12px; }
+  .bible-toolbar { gap: 8px; }
+  .ch-nav { width: 100%; }
+  .ch-nav .select { flex: 1 1 auto; min-width: 0; }
+  .bible-tools { width: 100%; justify-content: space-between; }
+  #bibleTtsBtn { flex: 1 1 auto; justify-content: center; }
+}
+
+/* 찬송가 상세 — 가사 미리보기 */
+.hd-lyrics { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.hd-lyric-group { display: flex; gap: 12px; margin-top: 8px; }
+.hd-lyric-name { flex: 0 0 42px; font-size: 11px; color: var(--gold); font-weight: 700; padding-top: 3px; }
+.hd-lyric-lines { flex: 1 1 auto; min-width: 0; }
+.hd-lyric-lines p { margin: 0 0 3px; font-size: 14px; line-height: 1.75; color: var(--text-soft); }
+
+#bibleTtsBtn { min-height: 38px; }
+@media (max-width: 900px) {
+  .book-list { max-height: 240px; }
+}
+
+@media (max-width: 900px) {
+  .verse { padding-right: 10px; }
+  .vops { display: flex; justify-content: flex-end; gap: 4px; margin-top: 3px; opacity: 0.6; }
+  .vops button { width: 28px; height: 26px; }
+}
+@media (max-width: 620px) {
+  .ch-nav #bibleChapter { flex: 0 0 78px; }
+  .ch-nav #bibleBook { flex: 1 1 auto; }
+}

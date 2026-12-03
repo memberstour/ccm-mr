@@ -4,6 +4,8 @@ import { BackingEngine, ARRANGEMENTS, DEFAULT_LEVELS } from './engine.js';
 import { buildSongLines, autoLayoutLines, linesFromTaps, parseLRC, autoTimeLines, Prompter } from './karaoke.js';
 import { MRPlayer, fmtTime } from './mrplayer.js';
 import { transposeKey, transposeChord, prefersFlat } from './theory.js';
+import { loadHymns, hymnsLoaded, hymnList, getHymn, hymnToSong, searchHymns, HYMN_CATS } from './hymns.js';
+import { openBible, loadBible } from './bible.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -69,7 +71,13 @@ function allSongs() {
 }
 
 function getSong(id) {
-  return allSongs().find((s) => s.id === id) || null;
+  const s = allSongs().find((x) => x.id === id);
+  if (s) return s;
+  if (typeof id === 'string' && id.startsWith('hymn-')) {
+    const n = Number(id.slice(5));
+    if (Number.isFinite(n)) return hymnToSong(n);
+  }
+  return null;
 }
 
 function currentSong() {
@@ -116,6 +124,14 @@ function renderCategories() {
     });
     wrap.appendChild(b);
   });
+
+  const hymnChip = document.createElement('button');
+  hymnChip.type = 'button';
+  hymnChip.className = 'chip chip-hymn645';
+  hymnChip.innerHTML = '<span>📖</span>새찬송가 645';
+  hymnChip.title = '새찬송가 645장 전체 목록 열기';
+  hymnChip.addEventListener('click', () => setView('hymnal'));
+  wrap.appendChild(hymnChip);
 }
 
 function matchesFilter(song) {
@@ -131,8 +147,23 @@ function renderLibrary() {
   const songs = allSongs().filter(matchesFilter);
   list.innerHTML = '';
   $('#songCount').textContent = songs.length + '곡';
+
+  // 숫자만 치면 새찬송가 장 번호로 바로 찾아 준다
+  const qn = state.search.trim();
+  if (/^\d{1,3}$/.test(qn)) {
+    const jump = document.createElement('button');
+    jump.className = 'song-item hymn-jump';
+    jump.innerHTML = `<div class="s-top"><span class="s-title">📖 새찬송가 ${qn}장 열기</span></div>
+      <div class="s-sub">찬송가 645장에서 찾아 반주 화면으로 엽니다</div>`;
+    jump.addEventListener('click', () => showHymnNumber(Number(qn)));
+    list.appendChild(jump);
+  }
+
   if (!songs.length) {
-    list.innerHTML = '<p class="empty-hint">조건에 맞는 곡이 없습니다.<br>다른 카테고리나 검색어를 시도해 보세요.</p>';
+    const empty = document.createElement('p');
+    empty.className = 'empty-hint';
+    empty.innerHTML = '조건에 맞는 곡이 없습니다.<br>다른 카테고리나 검색어를 시도해 보세요.';
+    list.appendChild(empty);
     return;
   }
   songs.forEach((song) => {
@@ -207,7 +238,7 @@ function renderSong() {
     s.textContent = text;
     badges.appendChild(s);
   };
-  add('원곡 ' + song.key + ' · ' + (song.meter || 4) + '/4', 'key');
+  add('원곡 ' + song.key + ' · ' + (song.hymnMeter || ((song.meter || 4) + '/4')), 'key');
   add(song.bpm + ' BPM');
   if ((song.tags || []).includes('god')) add('🎬 신의악단', 'god');
   if (song.epic) add('🔥 감동주의', 'epic');
@@ -707,7 +738,7 @@ function closeWorship() {
 function updateWorshipMeta() {
   const song = currentSong();
   if (!song) return;
-  $('#wMeta').textContent = `${keyDisplay()} · ${state.bpm} BPM · ${song.meter || 4}/4`;
+  $('#wMeta').textContent = `${keyDisplay()} · ${state.bpm} BPM · ${song.hymnMeter || ((song.meter || 4) + '/4')}`;
 }
 
 /* ── MR 파일 ──────────────────────────────────────────── */
@@ -848,6 +879,10 @@ function saveNewSong() {
 
 /* ── 초기 바인딩 ──────────────────────────────────────── */
 function bind() {
+  /* 화면 전환 */
+  $$('.navbtn').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
+  bindHymnal();
+
   /* 검색 */
   const search = $('#searchInput');
   search.addEventListener('input', () => {
@@ -1151,6 +1186,7 @@ function bind() {
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'button' || tag === 'a') return;
     if (e.target.isContentEditable) return;
     if (e.repeat) return;
+    if (document.body.dataset.view !== 'studio') return;
     if (state.syncMode && e.code === 'Space') {
       e.preventDefault();
       recordTap();
@@ -1208,8 +1244,244 @@ function autoMrLyrics(force = false) {
   toast('MR 자막 ' + lines.length + '줄');
 }
 
+/* ── 화면 전환 · 새찬송가 645장 ───────────────────────── */
+const VIEWS = ['studio', 'hymnal', 'bible'];
+const hymnUI = { cat: 'all', q: '', limit: 80, selected: null };
+
+function setView(name) {
+  if (!VIEWS.includes(name)) name = 'studio';
+  document.body.dataset.view = name;
+  $('#viewStudio').hidden = name !== 'studio';
+  $('#viewHymnal').hidden = name !== 'hymnal';
+  $('#viewBible').hidden = name !== 'bible';
+  $$('.navbtn').forEach((b) => {
+    const on = b.dataset.view === name;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  if (name === 'hymnal') openHymnal();
+  if (name === 'bible') openBible();
+  window.scrollTo(0, 0);
+}
+
+function openHymnal() {
+  if (!hymnsLoaded()) {
+    $('#hymnList').innerHTML = '<p class="empty-hint">새찬송가 645장을 불러오는 중…</p>';
+    $('#hymnCount').textContent = '645장';
+    loadHymns()
+      .then(() => {
+        renderHymnCats();
+        renderHymnList();
+        renderSetlist();
+        if (hymnUI.selected) renderHymnDetail(hymnUI.selected);
+      })
+      .catch(() => {
+        $('#hymnList').innerHTML = '<p class="empty-hint">찬송가 목록을 불러오지 못했습니다.<br>잠시 뒤 다시 열어 주세요.</p>';
+      });
+    return;
+  }
+  renderHymnCats();
+  renderHymnList();
+}
+
+function renderHymnCats() {
+  const wrap = $('#hymnCats');
+  wrap.innerHTML = '';
+  HYMN_CATS.forEach((c) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip' + (hymnUI.cat === c.id ? ' active' : '');
+    b.textContent = c.label;
+    b.addEventListener('click', () => {
+      hymnUI.cat = c.id;
+      hymnUI.limit = 80;
+      renderHymnCats();
+      renderHymnList();
+    });
+    wrap.appendChild(b);
+  });
+}
+
+function renderHymnList() {
+  if (!hymnsLoaded()) return;
+  const list = $('#hymnList');
+  const all = searchHymns(hymnUI.q, hymnUI.cat);
+  const shown = all.slice(0, hymnUI.limit);
+  $('#hymnCount').textContent = all.length + '장';
+  if (!all.length) {
+    list.innerHTML = `<p class="empty-hint">‘${escapeHtml(hymnUI.q)}’ 에 맞는 찬송가가 없습니다.<br>장 번호(305)나 제목 일부로 다시 찾아 보세요.</p>`;
+    $('#hymnMore').hidden = true;
+    return;
+  }
+  list.innerHTML = shown.map((h) => {
+    const active = hymnUI.selected === h.n ? ' active' : '';
+    return `<button class="hymn-item${active}" data-n="${h.n}" type="button">
+      <span class="h-no">${h.n}</span>
+      <span class="h-main"><span class="h-title">${escapeHtml(h.t)}</span>
+        <span class="h-meta">${escapeHtml(h.k)} · ${escapeHtml(h.m)} · ${escapeHtml(h.cat)}</span></span>
+      <span class="h-play" data-play="${h.n}" role="button" title="바로 반주 재생" aria-label="${escapeHtml(h.t)} 바로 반주">▶</span>
+    </button>`;
+  }).join('');
+  $('#hymnMore').hidden = shown.length >= all.length;
+  $('#hymnMore').textContent = `더 보기 (${shown.length} / ${all.length})`;
+}
+
+function selectHymn(n, scroll = false) {
+  hymnUI.selected = n;
+  $$('#hymnList .hymn-item').forEach((el) => el.classList.toggle('active', Number(el.dataset.n) === n));
+  renderHymnDetail(n);
+  if (scroll) {
+    const el = $(`#hymnList .hymn-item[data-n="${n}"]`);
+    if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+}
+
+function renderHymnDetail(n) {
+  const h = getHymn(n);
+  const song = hymnToSong(n);
+  const box = $('#hymnDetail');
+  if (!h || !song) { box.innerHTML = '<p class="empty-hint">찬송가 정보를 찾지 못했습니다.</p>'; return; }
+
+  const secs = (song.sections || []).map((sec) => {
+    const bars = String(sec.prog || '').split('|').map((s) => s.trim()).filter(Boolean);
+    return `<div class="hd-sec">
+      <div class="hd-sec-head"><b>${escapeHtml(sec.name)}</b><small>${bars.length}마디 · ${escapeHtml(song.hymnMeter || (song.meter + '/4'))}</small></div>
+      <div class="hd-bars">${bars.map((c, i) => `<span class="hd-bar"><b>${escapeHtml(c)}</b><small>${i + 1}</small></span>`).join('')}</div>
+    </div>`;
+  }).join('');
+
+  const yt = 'https://www.youtube.com/results?search_query=' + encodeURIComponent(`새찬송가 ${h.n}장 ${h.t} MR`);
+  const hasLyrics = (song.sections || []).some((s) => (s.lyr || []).length);
+  const lyricBlock = hasLyrics ? `
+    <div class="hd-lyrics">
+      <div class="hd-sec-head"><b>가사 (자막 기본 탑재)</b><small>가사 칸에서 고칠 수 있습니다</small></div>
+      ${song.sections.filter((s) => (s.lyr || []).length).map((sec) => `
+        <div class="hd-lyric-group">
+          <span class="hd-lyric-name">${escapeHtml(sec.name)}</span>
+          <div class="hd-lyric-lines">${sec.lyr.map((l) => `<p>${escapeHtml(l.t)}</p>`).join('')}</div>
+        </div>`).join('')}
+    </div>` : '';
+  box.innerHTML = `
+    <div class="hd-top">
+      <span class="hd-no">${h.n}</span>
+      <div class="hd-title-wrap">
+        <p class="hd-cat">새찬송가 · ${escapeHtml(h.cat)}</p>
+        <h2>${escapeHtml(h.t)}</h2>
+      </div>
+      <div class="hd-nav">
+        <button class="mini" data-hd="prev" ${h.n <= 1 ? 'disabled' : ''}>◀ ${h.n > 1 ? h.n - 1 : ''}</button>
+        <button class="mini" data-hd="next" ${h.n >= 645 ? 'disabled' : ''}>${h.n < 645 ? h.n + 1 : ''} ▶</button>
+      </div>
+    </div>
+    <div class="hd-badges">
+      <span class="badge key">원곡 ${escapeHtml(h.k)}</span>
+      <span class="badge">${escapeHtml(h.m)}</span>
+      <span class="badge">${song.bpm} BPM</span>
+      ${h.ref ? '<span class="badge hymn">가사 1절 내장</span>' : '<span class="badge">가사는 붙여넣기</span>'}
+    </div>
+    <div class="hd-actions">
+      <button class="btn btn-gold" data-hd="play"><span class="ico">▶</span> 반주 시작</button>
+      <button class="btn" data-hd="lyrics">가사 붙여넣기</button>
+      <a class="btn btn-yt" href="${yt}" target="_blank" rel="noopener">▶ 유튜브 MR 검색</a>
+    </div>
+    <div class="hd-chords">${secs}</div>
+    ${lyricBlock}
+    <p class="hint hd-tip">${escapeHtml(song.tip || '')}</p>`;
+
+  box.querySelectorAll('[data-hd]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const act = b.dataset.hd;
+      if (act === 'play') playHymn(h.n);
+      if (act === 'lyrics') {
+        playHymn(h.n, { autoplay: false });
+        openLyricsTab();
+      }
+      if (act === 'prev') selectHymn(Math.max(1, h.n - 1), true);
+      if (act === 'next') selectHymn(Math.min(645, h.n + 1), true);
+    });
+  });
+}
+
+function playHymn(n, opts = {}) {
+  const song = hymnToSong(n);
+  if (!song) { toast('찬송가 정보를 불러오지 못했습니다'); return; }
+  selectSong(song.id);
+  setView('studio');
+  if (opts.autoplay !== false) {
+    engine.start(engine.loopRange().start).then(updatePlayUI).catch(() => {});
+  }
+  toast(`새찬송가 ${n}장 · ${song.title}`);
+}
+
+function openLyricsTab() {
+  $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === 'lyrics'));
+  $$('.tab-panel').forEach((p) => p.classList.toggle('active', p.dataset.panel === 'lyrics'));
+  setTimeout(() => { const el = $('#lyricInput'); if (el) el.focus(); }, 120);
+}
+
+function showHymnNumber(n) {
+  setView('hymnal');
+  const open = () => {
+    if (!getHymn(n)) { toast(`새찬송가 ${n}장을 찾지 못했습니다`); return; }
+    hymnUI.q = '';
+    hymnUI.cat = 'all';
+    $('#hymnSearch').value = '';
+    $('#hymnClear').hidden = true;
+    hymnUI.limit = Math.max(80, n + 5);
+    renderHymnCats();
+    renderHymnList();
+    selectHymn(n, true);
+  };
+  if (hymnsLoaded()) open();
+  else loadHymns().then(open).catch(() => toast('찬송가 목록을 불러오지 못했습니다'));
+}
+
+function bindHymnal() {
+  const search = $('#hymnSearch');
+  search.addEventListener('input', () => {
+    hymnUI.q = search.value;
+    hymnUI.limit = 80;
+    $('#hymnClear').hidden = !search.value;
+    renderHymnList();
+  });
+  search.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const list = searchHymns(hymnUI.q, hymnUI.cat);
+    if (list.length) selectHymn(list[0].n, true);
+  });
+  $('#hymnClear').addEventListener('click', () => {
+    search.value = '';
+    hymnUI.q = '';
+    $('#hymnClear').hidden = true;
+    renderHymnList();
+    search.focus();
+  });
+  $('#hymnList').addEventListener('click', (e) => {
+    const playBtn = e.target.closest('[data-play]');
+    if (playBtn) {
+      e.stopPropagation();
+      playHymn(Number(playBtn.dataset.play));
+      return;
+    }
+    const item = e.target.closest('.hymn-item');
+    if (!item) return;
+    const n = Number(item.dataset.n);
+    selectHymn(n);
+    if (window.innerWidth <= 900) {
+      const det = $('#hymnDetail');
+      if (det) det.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
+  $('#hymnMore').addEventListener('click', () => {
+    hymnUI.limit += 120;
+    renderHymnList();
+  });
+}
+
 /* ── 부트스트랩 ───────────────────────────────────────── */
 function boot() {
+  document.body.dataset.view = 'studio';
   applyTheme();
   renderCategories();
   renderLibrary();
@@ -1227,7 +1499,13 @@ function boot() {
 
   drawWave();
   if (SONGS.length) selectSong(SONGS[0].id);
-  window.__ccmr = { engine, state, mr, prompter, mrPrompter, wPrompter };
+  window.__ccmr = { engine, state, mr, prompter, mrPrompter, wPrompter, setView, playHymn, selectHymn, loadHymns, loadBible, hymnList, getHymn };
+
+  // 콘티에 새찬송가가 담겨 있으면 목록을 미리 받아 둔다
+  if ((state.setlist || []).some((x) => String(x.id).startsWith('hymn-'))) {
+    loadHymns().then(renderSetlist).catch(() => {});
+  }
+
   requestAnimationFrame(frame);
 }
 
