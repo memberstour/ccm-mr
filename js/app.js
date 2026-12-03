@@ -180,6 +180,9 @@ function selectSong(id, opts = {}) {
   engine.setBpm(state.bpm);
   engine.setCountIn(state.countIn);
   engine.setArrangement(state.arrangement);
+  state.syncMode = false;
+  state.syncTaps = [];
+  $('#lyricSyncBox').hidden = true;
 
   renderSong();
   renderLibrary();
@@ -204,7 +207,7 @@ function renderSong() {
     s.textContent = text;
     badges.appendChild(s);
   };
-  add(song.key + ' / ' + (song.meter || 4) + '박', 'key');
+  add('원곡 ' + song.key + ' · ' + (song.meter || 4) + '/4', 'key');
   add(song.bpm + ' BPM');
   if ((song.tags || []).includes('god')) add('🎬 신의악단', 'god');
   if (song.epic) add('🔥 감동주의', 'epic');
@@ -272,8 +275,9 @@ function updateKeyUI() {
   const song = currentSong();
   if (!song) return;
   $('#keyLabel').textContent = keyDisplay();
-  const hint = state.shift === 0 ? '원키' : (state.shift > 0 ? '+' : '') + state.shift + '반음';
+  const hint = state.shift === 0 ? '원키' : '원곡 ' + song.key;
   $('#keyHint').textContent = hint;
+  $('#keyLabel').title = state.shift === 0 ? song.key : `${song.key} → ${keyDisplay()} (+${state.shift})`;
   $('#keyReset').textContent = state.shift === 0 ? '0' : String(state.shift);
   const wk = $('#wKeyLabel');
   if (wk) wk.textContent = keyDisplay();
@@ -539,6 +543,7 @@ async function togglePlay() {
   if (!currentSong()) { toast('먼저 곡을 선택하세요'); return; }
   if (engine.playing) {
     engine.stop();
+    updateTransportLabels(0);
     return;
   }
   const from = state.pendingBeat != null ? state.pendingBeat : engine.loopRange().start;
@@ -866,7 +871,10 @@ function bind() {
 
   $('#worshipBtn').addEventListener('click', openWorship);
   $('#worshipClose').addEventListener('click', closeWorship);
-  $('#wPlayBtn').addEventListener('click', () => { togglePlay(); });
+  $('#wPlayBtn').addEventListener('click', () => {
+    if (state.overlaySource === 'mr' && mr.hasFile) mr.toggle();
+    else togglePlay();
+  });
   $('#wPrevBtn').addEventListener('click', () => gotoAdjacentSong(-1));
   $('#wNextSongBtn').addEventListener('click', () => gotoAdjacentSong(1));
   $('#wKeyDown').addEventListener('click', () => { setShift(state.shift - 1); updateWorshipMeta(); });
@@ -1042,6 +1050,10 @@ function bind() {
     toast('MR 파일을 읽는 중…');
     try {
       await mr.load(file);
+      state.mrSync = null;
+      state.mrLines = [];
+      mrPrompter.setLines([]);
+      $('#mrLyricSync').textContent = '탭으로 싱크';
       $('#mrFileName').textContent = file.name;
       $('#fileDrop').classList.add('has-file');
       $('#mrDuration').textContent = fmtTime(mr.duration);
@@ -1091,7 +1103,31 @@ function bind() {
     $('#mrLyricText').value = '';
   });
   $('#mrLyricSync').addEventListener('click', () => {
-    toast('MR 자막은 .lrc 파일이나 자동 배치를 사용하세요');
+    const lines = ($('#mrLyricText').value || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    if (!mr.hasFile) { toast('MR 파일을 먼저 불러오세요'); return; }
+    if (!lines.length) { toast('가사를 먼저 붙여넣으세요'); return; }
+    if (!state.mrSync) {
+      state.mrSync = { taps: [], lines };
+      state.mrLines = [];
+      mrPrompter.setLines([]);
+      mr.seek(0);
+      mr.play();
+      $('#mrLyricSync').textContent = '줄 시작 0';
+      toast('재생하며 각 줄 시작에 버튼을 누르세요');
+      return;
+    }
+    const taps = state.mrSync.taps;
+    taps.push(mr.current);
+    const built = linesFromTaps(state.mrSync.lines, taps, mr.duration);
+    state.mrLines = built;
+    mrPrompter.setLines(built);
+    $('#mrLyricSync').textContent = '줄 시작 ' + taps.length;
+    if (taps.length >= state.mrSync.lines.length) {
+      state.mrSync = null;
+      $('#mrLyricSync').textContent = '탭으로 싱크';
+      mr.pause();
+      toast('MR 자막을 완성했습니다 · ' + built.length + '줄');
+    }
   });
 
   mr.onUpdate = () => {
@@ -1112,7 +1148,9 @@ function bind() {
   /* 키보드 */
   document.addEventListener('keydown', (e) => {
     const tag = (e.target.tagName || '').toLowerCase();
-    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'button' || tag === 'a') return;
+    if (e.target.isContentEditable) return;
+    if (e.repeat) return;
     if (state.syncMode && e.code === 'Space') {
       e.preventDefault();
       recordTap();

@@ -42,10 +42,9 @@ export function autoLayoutLines(textLines, startBeat, endBeat, meter = 4) {
 
 /** 가사 텍스트 + 탭 싱크 지점(초/박) → 라인 배열 */
 export function linesFromTaps(textLines, taps, endPos) {
-  const lines = String(textLines || '')
-    .split(/\r?\n/)
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
+  const lines = Array.isArray(textLines)
+    ? textLines.map((s) => String(s).trim()).filter(Boolean)
+    : String(textLines || '').split(/\r?\n/).map((s) => s.trim()).filter((s) => s.length > 0);
   const out = [];
   lines.forEach((t, i) => {
     if (taps[i] == null) return;
