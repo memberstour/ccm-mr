@@ -1008,7 +1008,7 @@ body[data-theme="light"] .mini-karaoke { background: rgba(0, 0, 0, 0.03); }
   filter: drop-shadow(0 0 40px rgba(255, 180, 90, 0.45));
   clip-path: inset(0 calc(100% - var(--p, 0%)) 0 0);
 }
-.w-line.is-empty .kk-base { font-size: 0.42em; color: rgba(255, 255, 255, 0.35); font-weight: 600; }
+.w-line.is-empty .kk-base { font-size: 0.3em; color: rgba(255, 255, 255, 0.3); font-weight: 600; letter-spacing: -0.01em; }
 .w-next { font-size: clamp(15px, 1.7vw, 24px); color: rgba(255, 255, 255, 0.38); font-weight: 600; min-height: 1.3em; }
 
 .worship-foot {

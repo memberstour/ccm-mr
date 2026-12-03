@@ -674,7 +674,7 @@ function openWorship() {
   updateWorshipMeta();
   if (state.overlaySource === 'song') {
     wPrompter.setLines(prompter.lines);
-    wPrompter.setEmptyHint('가사를 붙여넣고 자동 배치를 누르면 자막이 흐릅니다');
+    wPrompter.setEmptyHint('🎵 반주 중 · 가사를 붙여넣으면 노래방 자막이 흐릅니다');
   } else {
     wPrompter.setLines(state.mrLines);
     wPrompter.setEmptyHint('MR 자막을 먼저 만들어 주세요');
