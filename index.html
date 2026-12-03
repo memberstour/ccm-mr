@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d13">
+<title>찬양 MR 스튜디오 · CCM · 찬송가 · 신의악단</title>
+<meta name="description" content="코드 진행 기반 실시간 반주와 노래방 자막으로 찬양·CCM MR을 연습하는 스튜디오. 신의악단·감동주의·소름주의 편곡과 내 MR 파일 플레이어.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230d1018'/><text y='68' x='50' font-size='56' text-anchor='middle' fill='%23ffc86b'>♪</text></svg>">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body data-theme="dark">
+<div class="app">
+
+  <header class="topbar">
+    <a class="brand" href="./">
+      <span class="brand-mark">♪</span>
+      <span class="brand-text">
+        <strong>찬양 MR 스튜디오</strong>
+        <small>CCM · 찬송가 · 신의악단 라이브 반주</small>
+      </span>
+    </a>
+    <div class="topbar-search">
+      <span class="search-ico">⌕</span>
+      <input id="searchInput" type="search" placeholder="곡 검색 · 제목, 작곡, 태그" autocomplete="off" aria-label="곡 검색">
+      <button id="searchClear" class="search-clear" aria-label="검색 지우기" hidden>✕</button>
+    </div>
+    <div class="topbar-actions">
+      <button id="themeBtn" class="icon-btn" title="다크/라이트 테마" aria-label="테마 전환">🌙</button>
+      <button id="worshipBtn" class="btn btn-gold">
+        <span class="ico">⛶</span><span class="label">예배·노래방 모드</span><span class="label-short">예배</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="notice-bar" role="note">
+    <span class="notice-ico">🎵</span>
+    <p><strong>저작권 안내</strong> · 내장 반주는 코드 진행 기반 실시간 신스 반주이며, 보유하신 MR 파일도 불러와 연습할 수 있습니다. CCM 곡은 가사 대신 코드·섹션을 수록했고, 가사를 붙여넣으면 노래방 자막이 자동으로 만들어집니다.</p>
+  </div>
+
+  <main class="layout">
+
+    <!-- ─────────── 곡 라이브러리 ─────────── -->
+    <aside class="panel library" id="libraryPanel">
+      <div class="panel-head">
+        <h2>곡 라이브러리</h2>
+        <span class="count" id="songCount">0곡</span>
+      </div>
+      <div class="chips" id="categoryChips" role="tablist" aria-label="카테고리"></div>
+      <div class="song-list" id="songList"></div>
+      <button class="btn btn-ghost full" id="addSongBtn">＋ 내 곡 추가</button>
+    </aside>
+
+    <!-- ─────────── 무대 (반주 + 자막) ─────────── -->
+    <section class="panel stage" id="stagePanel">
+      <div class="stage-head">
+        <div class="stage-title">
+          <div class="badges" id="songBadges"></div>
+          <h2 id="songTitle">곡을 선택하세요</h2>
+          <p id="songSub">왼쪽 목록에서 찬양을 고르면 반주와 자막이 준비됩니다.</p>
+        </div>
+        <div class="stage-actions">
+          <a id="ytBtn" class="btn btn-yt" href="https://www.youtube.com/results?search_query=CCM+MR" target="_blank" rel="noopener">
+            ▶ 유튜브 MR 검색
+          </a>
+          <button id="setlistAddBtn" class="btn">＋ 콘티</button>
+        </div>
+      </div>
+
+      <div class="karaoke" id="karaokeSong">
+        <div class="kk-meta">
+          <div class="kk-pill kk-key-badge"><span class="kk-key-label">KEY</span><span class="kk-key">G</span></div>
+          <div class="kk-chord">G</div>
+          <div class="kk-section">1절</div>
+          <div class="kk-beats" aria-hidden="true"></div>
+        </div>
+        <div class="kk-line">
+          <span class="kk-base">곡을 선택하면 자막이 표시됩니다</span>
+          <span class="kk-fill" aria-hidden="true"></span>
+        </div>
+        <div class="kk-next"></div>
+      </div>
+
+      <div class="transport">
+        <button id="playBtn" class="play-btn" aria-label="재생/정지"><span class="play-ico">▶</span></button>
+        <div class="transport-main">
+          <div class="pos-row">
+            <span id="posLabel" class="mono">0:00 / 0:00</span>
+            <span id="loopBadge" class="loop-badge">전체 반복</span>
+          </div>
+          <div class="progress" id="songProgress" role="slider" aria-label="재생 위치" tabindex="0">
+            <div class="progress-fill" id="songProgressFill"></div>
+          </div>
+        </div>
+        <div class="key-ctrl">
+          <button id="keyDown" class="step-btn" aria-label="키 내리기">−</button>
+          <div class="key-read">
+            <span id="keyLabel" class="mono">G</span>
+            <small id="keyHint">원키</small>
+          </div>
+          <button id="keyUp" class="step-btn" aria-label="키 올리기">＋</button>
+          <button id="keyReset" class="mini">0</button>
+        </div>
+        <div class="tempo-ctrl">
+          <label for="bpmSlider">BPM</label>
+          <input id="bpmSlider" type="range" min="40" max="170" value="72" step="1">
+          <span id="bpmLabel" class="mono">72</span>
+        </div>
+        <div class="transport-opts">
+          <label class="switch"><input id="countInChk" type="checkbox" checked><span>카운트인</span></label>
+          <label class="switch"><input id="metroChk" type="checkbox"><span>메트로놈</span></label>
+          <select id="loopSelect" class="select" aria-label="구간 반복">
+            <option value="all">전체 반복</option>
+            <option value="none">반복 없음</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="chord-strip-wrap">
+        <div class="strip-head">
+          <h3>코드 진행</h3>
+          <span class="hint-inline" id="stripHint">마디를 누르면 그 지점부터 재생합니다</span>
+        </div>
+        <div class="chord-strip" id="chordStrip"></div>
+      </div>
+
+      <div class="sections-wrap">
+        <h3>구간 <span class="hint-inline">(누르면 해당 구간 반복)</span></h3>
+        <div class="section-chips" id="sectionChips"></div>
+      </div>
+
+      <div class="mixer">
+        <div class="arrange-head">
+          <h3>편곡 사운드</h3>
+          <span class="hint-inline" id="arrangeDesc">스트링이 감싸는 영화 같은 반주</span>
+        </div>
+        <div class="arrange-btns" id="arrangeBtns">
+          <button data-arr="piano"><span class="ico">🎹</span><b>잔잔한 피아노</b><small>피아노 한 대</small></button>
+          <button data-arr="emotional"><span class="ico">🎻</span><b>감동주의</b><small>스트링 + 피아노</small></button>
+          <button data-arr="anthem"><span class="ico">🔥</span><b>소름주의</b><small>풀밴드 빌드업</small></button>
+        </div>
+        <div class="faders" id="faders"></div>
+      </div>
+    </section>
+
+    <!-- ─────────── 사이드 패널 ─────────── -->
+    <aside class="panel side" id="sidePanel">
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="lyrics" role="tab">가사 · 자막</button>
+        <button class="tab" data-tab="setlist" role="tab">콘티 <span id="setlistCount" class="tab-count">0</span></button>
+        <button class="tab" data-tab="mr" role="tab">내 MR</button>
+      </div>
+
+      <div class="tab-panel active" data-panel="lyrics">
+        <div class="lyric-tools">
+          <p class="hint" id="lyricHint">곡을 선택하면 가사 편집 칸이 열립니다.</p>
+          <textarea id="lyricInput" class="textarea" rows="10" placeholder="가사를 한 줄에 한 줄씩 붙여넣으세요.&#10;예)&#10;은혜 아직도 나에게&#10;살아 있는 동안에&#10;그 사랑 놓치지 않게&#10;나를 붙드소서"></textarea>
+          <div class="row wrap">
+            <button id="lyricSaveBtn" class="btn">저장</button>
+            <button id="lyricAutoBtn" class="btn">자동 배치</button>
+            <button id="lyricSyncBtn" class="btn btn-gold">탭으로 싱크</button>
+          </div>
+          <div class="sync-box" id="lyricSyncBox" hidden>
+            <p><b>탭으로 싱크</b> — 반주를 틀고, 각 줄을 부르기 시작하는 순간 <kbd>줄 시작</kbd>을 누르세요.</p>
+            <div class="row">
+              <button id="syncPlayBtn" class="btn">▶ 처음부터</button>
+              <button id="syncTapBtn" class="btn btn-gold big-tap">줄 시작 <span id="syncTapCount" class="mono">0</span></button>
+              <button id="syncDoneBtn" class="btn">완료</button>
+              <button id="syncResetBtn" class="mini">초기화</button>
+            </div>
+            <div class="sync-current" id="syncCurrent">—</div>
+          </div>
+          <div class="row wrap">
+            <button id="lyricClearBtn" class="mini">가사 비우기</button>
+            <span class="hint tiny" id="lyricStatus"></span>
+          </div>
+          <details class="memo">
+            <summary>곡 메모 <span class="hint tiny">(자동 저장)</span></summary>
+            <textarea id="memoInput" class="textarea" rows="4" placeholder="인도 메모, 콘티 포인트, 특송 순서, 가사 등 자유롭게 적어 두세요."></textarea>
+          </details>
+        </div>
+      </div>
+
+      <div class="tab-panel" data-panel="setlist">
+        <div class="setlist-head">
+          <p class="hint">곡마다 키·BPM이 함께 저장됩니다. 예배 모드에서 순서대로 넘기며 반주할 수 있습니다.</p>
+          <div class="row">
+            <button id="setlistPlayBtn" class="btn btn-gold">▶ 처음부터</button>
+            <button id="setlistWorshipBtn" class="btn">⛶ 예배 모드</button>
+            <button id="setlistClearBtn" class="mini">비우기</button>
+          </div>
+        </div>
+        <ol class="setlist" id="setlist"></ol>
+        <p class="empty-hint" id="setlistEmpty">콘티가 비어 있습니다. 곡 화면의 <b>＋ 콘티</b> 버튼으로 담아 보세요.</p>
+      </div>
+
+      <div class="tab-panel" data-panel="mr">
+        <div class="mr-head">
+          <p class="hint">MP3 · WAV · M4A 파일을 불러오면 자막·속도·구간 반복으로 연습할 수 있습니다. 파일은 기기 밖으로 나가지 않습니다.</p>
+          <label class="file-drop" id="fileDrop">
+            <input type="file" id="mrFile" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac" hidden>
+            <span class="file-ico">🎧</span>
+            <span><b id="mrFileName">MR 파일 불러오기</b><small>탭해서 기기에서 선택</small></span>
+          </label>
+        </div>
+        <canvas id="waveCanvas" class="wave" height="88" aria-label="파형"></canvas>
+        <div class="mr-time">
+          <span id="mrCurrent" class="mono">0:00</span>
+          <div class="progress small" id="mrProgress"><div class="progress-fill" id="mrProgressFill"></div></div>
+          <span id="mrDuration" class="mono">0:00</span>
+        </div>
+        <div class="row wrap">
+          <button id="mrPlayBtn" class="btn">▶ 재생</button>
+          <label class="inline">속도 <span id="mrRateLabel" class="mono">1.00×</span>
+            <input id="mrRate" type="range" min="0.75" max="1.25" step="0.05" value="1">
+          </label>
+        </div>
+        <div class="row wrap ab-row">
+          <button id="mrSetA" class="mini">A 지정</button>
+          <button id="mrSetB" class="mini">B 지정</button>
+          <label class="switch"><input id="mrABLoop" type="checkbox"><span>A-B 반복</span></label>
+          <span id="mrABLabel" class="mono tiny">A — · B —</span>
+        </div>
+        <label class="inline full">보컬 ⟷ 반주 <input id="mrEQ" type="range" min="-10" max="10" step="0.5" value="0"></label>
+        <p class="hint tiny">왼쪽은 보컬을 죽여 반주를 듣고, 오른쪽은 보컬을 살려 가이드로 듣습니다.</p>
+        <div class="mr-lyrics">
+          <div class="row between">
+            <h4>자막 가사</h4>
+            <label class="mini file-inline">.lrc 불러오기<input type="file" id="mrLrc" accept=".lrc,text/plain" hidden></label>
+          </div>
+          <textarea id="mrLyricText" class="textarea" rows="6" placeholder="가사를 붙여넣거나 .lrc 파일을 불러오세요.&#10;자동 배치를 누르면 재생 시간에 맞춰 자막이 흐릅니다."></textarea>
+          <div class="row wrap">
+            <button id="mrLyricApply" class="btn">자동 배치</button>
+            <button id="mrLyricSync" class="btn btn-gold">탭으로 싱크</button>
+            <button id="mrLyricClear" class="mini">지우기</button>
+          </div>
+          <div class="mini-karaoke" id="karaokeMr">
+            <div class="kk-chord"></div>
+            <div class="kk-line"><span class="kk-base">MR 파일을 불러오면 자막이 표시됩니다</span><span class="kk-fill"></span></div>
+            <div class="kk-next"></div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="footer">
+    <p><b>저작권 안내</b> · 내장 반주는 코드 진행 기반 실시간 신스 반주이며, 보유하신 MR 파일도 불러와 연습할 수 있습니다. 찬송가는 퍼블릭 도메인 가사를, CCM은 코드 진행과 섹션 정보를 수록했습니다. 유튜브 MR 검색은 원곡 반주를 찾아 듣기 위한 링크입니다.</p>
+    <p class="tiny">찬양 MR 스튜디오 · made for 예배와 연습 · <span id="footerBuild">v1.0</span></p>
+  </footer>
+</div>
+
+<!-- ─────────── 예배 · 노래방 전체화면 ─────────── -->
+<div class="worship" id="worship" hidden>
+  <div class="worship-top">
+    <div class="w-left">
+      <span class="w-badge" id="wBadge">찬양 MR</span>
+      <span class="w-title" id="wTitle"></span>
+    </div>
+    <div class="w-right">
+      <span id="wMeta" class="mono"></span>
+      <button id="worshipClose" class="icon-btn" aria-label="닫기">✕</button>
+    </div>
+  </div>
+  <div class="worship-body">
+    <div class="w-meta">
+      <span class="w-section kk-section" id="wSection">1절</span>
+      <span class="w-chord kk-chord" id="wChord">G</span>
+      <span class="w-beats kk-beats" id="wBeats"></span>
+      <span class="w-key" id="wKey">KEY G</span>
+    </div>
+    <div class="w-line kk-line" id="wLine">
+      <span class="kk-base"></span><span class="kk-fill"></span>
+    </div>
+    <div class="w-next kk-next" id="wNext"></div>
+  </div>
+  <div class="worship-foot">
+    <button id="wPrevBtn" class="btn">◀ 이전 곡</button>
+    <button id="wPlayBtn" class="play-btn big" aria-label="재생/정지">▶</button>
+    <button id="wNextSongBtn" class="btn">다음 곡 ▶</button>
+    <div class="w-transpose">
+      <button id="wKeyDown" class="step-btn">♭</button>
+      <span id="wKeyLabel" class="mono">G</span>
+      <button id="wKeyUp" class="step-btn">♯</button>
+    </div>
+    <div class="w-progress"><div class="progress-fill" id="wProgressFill"></div></div>
+    <span id="wSetlist" class="mono tiny"></span>
+  </div>
+</div>
+
+<!-- ─────────── 내 곡 추가 모달 ─────────── -->
+<div class="modal" id="modal" hidden>
+  <div class="modal-card">
+    <div class="modal-head">
+      <h3>내 곡 추가</h3>
+      <button class="icon-btn" id="modalClose">✕</button>
+    </div>
+    <div class="modal-body">
+      <label class="field"><span>곡 제목</span><input id="newTitle" type="text" placeholder="예) 우리 교회 새벽찬양"></label>
+      <div class="grid2">
+        <label class="field"><span>키</span><input id="newKey" type="text" value="G" placeholder="G, Bb, F#m"></label>
+        <label class="field"><span>BPM</span><input id="newBpm" type="number" value="72" min="40" max="180"></label>
+        <label class="field"><span>박자</span>
+          <select id="newMeter" class="select"><option value="4">4/4</option><option value="3">3/4</option></select>
+        </label>
+        <label class="field"><span>분류</span>
+          <select id="newCat" class="select">
+            <option value="grace">은혜·고백</option>
+            <option value="worship">경배와 찬양</option>
+            <option value="hymn">찬송가</option>
+            <option value="god">신의악단</option>
+          </select>
+        </label>
+      </div>
+      <label class="field"><span>코드 진행 (마디는 <code>|</code>로 구분)</span>
+        <input id="newProg" type="text" value="G|D|Em|C" placeholder="G|D|Em|C">
+      </label>
+      <p class="hint tiny">예시: <code>G|D/F#|Em|C</code> — 한 마디에 코드가 두 개면 <code>G C</code>처럼 띄어 쓰세요. 섹션을 나누려면 세미콜론(;) 뒤에 이름을 붙일 수 있습니다: <code>Verse: G|D; Chorus: C|D|G</code></p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="modalCancel">취소</button>
+      <button class="btn btn-gold" id="modalSave">추가하기</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
