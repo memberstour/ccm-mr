@@ -116,6 +116,29 @@ export class Prompter {
     if (this.wrap) this.wrap.classList.toggle('is-empty', this.lines.length === 0);
   }
 
+  /** 전주·간주 중 표시: 남은 마디 + 다음 가사 첫 줄 */
+  renderGap(pos, gap, meter) {
+    const span = Math.max(0.001, gap.span || meter);
+    const remain = Math.max(0, Math.min(span, gap.remainBeats != null ? gap.remainBeats : span));
+    const bars = Math.max(1, Math.ceil(remain / meter - 0.001));
+    const text = `♪ ${gap.label} 중… · ${bars}마디 남음`;
+    if (this._text !== text) {
+      if (this.base) this.base.textContent = text;
+      if (this.fill) this.fill.textContent = '';
+      if (this.wrap) this.wrap.classList.remove('is-empty');
+      this._text = text;
+    }
+    const nt = gap.next ? '다음 · ' + gap.next : '';
+    if (this.next && this._nextText !== nt) {
+      this.next.textContent = nt;
+      this._nextText = nt;
+    }
+    if (this.fill) {
+      const done = Math.max(0, Math.min(1, (span - remain) / span));
+      this.fill.style.setProperty('--p', (done * 100).toFixed(2) + '%');
+    }
+  }
+
   setEmptyHint(text) {
     this.emptyHint = text || '';
   }
@@ -133,7 +156,11 @@ export class Prompter {
     const nextIdx = idx >= 0 ? idx + 1 : 1;
     const next = lines[nextIdx] || null;
 
-    if (!lines.length) {
+    if (this.wrap) this.wrap.classList.toggle('is-gap', !!meta.gap);
+
+    if (meta.gap) {
+      this.renderGap(pos, meta.gap, meter);
+    } else if (!lines.length) {
       const hint = meta.placeholder || this.emptyHint || '가사를 붙여넣으면 노래방 자막이 시작됩니다';
       if (this._text !== hint) {
         if (this.base) this.base.textContent = hint;

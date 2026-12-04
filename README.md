@@ -10,8 +10,23 @@
 
 ### 1. 실시간 반주 엔진 (Web Audio API)
 - 따뜻한 일렉트릭/어쿠스틱 피아노, 스트링 패드, 베이스, 드럼, 메트로놈을 각각 켜고 끄거나 볼륨을 조절
-- iOS Safari 대응: 사용자가 재생을 누른 시점에 `AudioContext`를 만들고 `resume()` 처리
+- iOS Safari 대응: 탭 제스처와 같은 콜백에서 `AudioContext`를 만들고 `resume()`, **1샘플 무음 버퍼**를 재생 (아래 ‘아이폰 소리’ 항목 참고)
 - 리버브(IR 합성)와 리미터(컴프레서)로 무대에서도 뭉개지지 않는 소리
+
+#### 현재 구간의 전주 · 간주 (4마디)
+- 곡을 처음부터 틀면 **전주 4마디**가 먼저 흐르고, 절/후렴이 바뀔 때마다 **간주 4마디**가 끼어듭니다 (기본 켜짐)
+- 전주·간주는 다음에 올 구간의 코드 진행을 4마디로 채워 만들어, 다음 절을 미리 듣는 예비주자 역할을 합니다
+- 플레이어 바의 **🎹 전주·간주** 스위치로 끄고 켤 수 있고, 재생 중에 눌러도 구간 안 위치를 지킨 채 타임라인만 다시 짭니다
+- 전주·간주 동안 자막 창에는 `♪ 전주 중… · 3마디 남음`과 **다음 가사 첫 줄**이 떠서 바로 따라 부를 수 있습니다 (예배 모드 포함)
+- 구간 반복은 해당 구간만 돌기 때문에 간주는 나오지 않습니다 (연습용)
+
+### 1-1. 아이폰 소리 (무음 스위치 · 인앱 브라우저)
+아이폰은 ① 화면을 한 번도 탭하지 않았거나 ② 옆면 무음 스위치가 켜져 있으면 웹 반주를 조용히 재생합니다. 카톡·인스타 같은 앱 안 브라우저는 오디오 세션을 열어 주지 않는 경우도 있습니다. 그래서 세 겹으로 대응합니다.
+1. `navigator.audioSession.type = 'playback'` — iOS 17+에서 미디어 채널을 강제 (성경 읽어주기 TTS도 동일)
+2. 0.1초 무음 WAV `<audio playsinline>` 재생 — 재생 중에는 loop로 오디오 세션을 붙잡고, 멈추면 놓아 줍니다
+3. 제스처 안에서 `AudioContext` 생성 · `resume()` · 1샘플 무음 버퍼 재생 (`js/audio.js` + `engine.wake()`)
+- 그래도 소리가 없으면(`ctx.state !== 'running'` 또는 마스터 출력 무음) 플레이어 아래에 **안내 배너**가 떠서 무음 모드 해제 / `Safari로 열기`를 안내합니다 (닫기 · 다시 시도)
+- 내 MR 파일도 `MediaElementSource`를 거쳐 WebAudio로 나가므로 같은 잠금 해제를 거칩니다
 
 ### 2. 노래방 자막 프롬프터
 - 재생하면 현재 줄이 화면 중앙에 크게 뜨고, 박자에 맞춰 **왼쪽에서 오른쪽으로 글자 색이 채워지는 스윕 하이라이트**
@@ -72,14 +87,17 @@ data/hymns-645.json 새찬송가 645장 메타데이터 (장·제목·조·박�
 js/bible.js         성경 읽기 (장 선택 · 글자 크기 · TTS · 검색 · 북마크/하이라이트)
 data/bible-krv.json 개역한글판 66권 본문
 js/theory.js        코드 파싱 · 이조 · 보이싱
-js/engine.js        Web Audio 반주 엔진 (신스 · 드럼 · 스케줄러)
-js/karaoke.js       자막 타임라인 · LRC 파서 · 프롬프터
+js/engine.js        Web Audio 반주 엔진 (신스 · 드럼 · 스케줄러 · 전주/간주 타임라인)
+js/audio.js         아이폰 오디오 잠금 해제 (audioSession · 무음 엘리먼트)
+js/karaoke.js       자막 타임라인 · LRC 파서 · 프롬프터 (전주·간주 안내)
 js/mrplayer.js      내 MR 파일 플레이어 (파형 · A-B · EQ)
 js/app.js           상태 · 화면 · 저장
 tools/build_hymns.py  645장 JSON 생성 (조·박자 → 기본 코드 진행)
 tools/build_bible.py  개역한글판 JSON 생성
 test/site_test.py      기존 연주 기능 Playwright 검증
 test/new_features_test.py  찬송가 645장 · 성경 검증
+test/ios_audio_test.py 아이폰 오디오 잠금 해제 · 전주/간주 검증
+test/serve_and_run.py  로컬 서버 + 테스트 한 번에 실행
 ```
 
 ## 로컬 실행
@@ -102,9 +120,16 @@ python3 -m http.server 8123
 - 성경 66권/1,189장/31,103절 · 장 이동 · 글자 크기 4단계 · 절 선택 · 하이라이트 · 북마크 이동
 - 구절/키워드 검색, 오늘의 말씀 이동, TTS 버튼, 새로고침 후 저장 유지, 390px 3개 화면 가로 넘침 0
 
+`test/ios_audio_test.py`는 아이폰 오디오 경로와 전주·간주를 검증합니다 (Chromium + 아이폰 UA + `navigator.audioSession` 스텁).
+- 탭 → `audioSession.type = 'playback'` · 무음 엘리먼트 재생 · `AudioContext running` · 마스터 RMS > 0 · 오탐 배너 없음
+- 정지 시 무음 엘리먼트 pause(세션 반납), 전주·간주 타임라인(전주 4마디 + 구간 사이 간주 4마디 + 구간 마디 불변)
+- 전주 중 자막 안내 → 첫 가사 복귀, 구간 반복이 간주를 건너뛰는지, 조옮김 시 전주 코드도 이동, 예배 모드 안내, 스위치 on/off, 390px 배너 넘침
+
 ```bash
 python3 -m http.server 8123
 python3 test/new_features_test.py http://127.0.0.1:8123/ test/shots
+# 서버까지 한 번에
+LD_LIBRARY_PATH=/workspace/.libs python3 test/serve_and_run.py test/ios_audio_test.py
 ```
 
 ## 저작권 안내

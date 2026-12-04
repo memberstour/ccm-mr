@@ -1,5 +1,6 @@
 /* 실시간 반주 엔진 (Web Audio API) — 피아노 · 스트링 패드 · 베이스 · 드럼 · 메트로놈 */
 import { chordVoicing, bassNote, midiToFreq, transposeChord } from './theory.js';
+import { forcePlaybackSession } from './audio.js';
 
 export const ARRANGEMENTS = {
   piano: {
@@ -66,20 +67,22 @@ export class BackingEngine {
     this.pausedBeat = 0;
     this.bars = [];
     this.sections = [];
+    this.gaps = [];
+    this.parts = true; // 전주 · 간주 4마디
     this.totalBeats = 0;
     this.onEnd = null;
     this.onState = null;
   }
 
-  async ensure() {
-    if (this.ctx) {
-      if (this.ctx.state !== 'running') {
-        try { await this.ctx.resume(); } catch (e) { /* iOS: 다음 탭에서 재시도 */ }
-      }
-      return this.ctx;
-    }
+  /* 컨텍스트와 그래프를 동기로 만든다 (제스처 안에서도 호출 가능해야 함) */
+  createContext() {
+    if (this.ctx) return this.ctx;
     const AC = window.AudioContext || window.webkitAudioContext;
-    const ctx = new AC({ latencyHint: 'interactive' });
+    if (!AC) return null;
+    let ctx;
+    try { ctx = new AC({ latencyHint: 'interactive' }); } catch (e) {
+      try { ctx = new AC(); } catch (e2) { return null; }
+    }
     this.ctx = ctx;
 
     this.masterLevel = 0.9;
@@ -113,59 +116,170 @@ export class BackingEngine {
     this.reverbGain.connect(this.master);
 
     this.noise = makeNoise(ctx, 2);
+    return ctx;
+  }
 
+  /* 사용자 탭 제스처 안에서 '동기로' 호출한다.
+     iOS는 제스처와 같은 콜백 안에서 만들고 resume 한 AudioContext만 소리를 낸다.
+     무음 스위치 우회를 위해 오디오 세션을 playback으로 올리고 1샘플 무음을 재생한다. */
+  wake() {
+    forcePlaybackSession();
+    const ctx = this.createContext();
+    if (!ctx) return null;
     if (ctx.state !== 'running') {
-      try { await ctx.resume(); } catch (e) { /* noop */ }
+      try {
+        const p = ctx.resume();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch (e) { /* iOS: 다음 탭에서 재시도 */ }
+    }
+    try {
+      const src = ctx.createBufferSource();
+      src.buffer = ctx.createBuffer(1, 1, ctx.sampleRate || 44100);
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch (e) { /* noop */ }
+    this.applyMix();
+    return ctx;
+  }
+
+  async ensure() {
+    const ctx = this.createContext();
+    if (!ctx) return null;
+    if (ctx.state !== 'running') {
+      try { await ctx.resume(); } catch (e) { /* iOS: 다음 탭에서 재시도 */ }
     }
     this.applyMix();
     return ctx;
   }
 
   /* ── 타임라인 ─────────────────────────────────────────── */
+  /* 곡 타임라인 구성 — parts(전주·간주)가 켜져 있으면 맨 앞에 전주 4마디,
+     각 구간 사이에 간주 4마디를 끼워 넣는다. 구간 자체의 마디 수는 그대로라
+     가사·코드 데이터는 건드리지 않고, 자막 타이밍은 구간 시작 박자를 따라 함께 밀린다. */
   setSong(song) {
     this.song = song;
     this.meter = song.meter || 4;
     this.semis = 0;
     this.bars = [];
     this.sections = [];
+    this.gaps = [];
+    const meter = this.meter;
+    const sections = song.sections || [];
+    const withParts = this.parts !== false;
     let beat = 0;
-    (song.sections || []).forEach((sec, si) => {
-      const secStart = beat;
-      const bars = String(sec.prog || '')
+
+    const barsOf = (si) => String((sections[si] || {}).prog || '')
+      .split('|')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    /* 전주·간주 진행: 해당 구간 코드를 4마디로 채운다 (2마디 구간은 반복) */
+    const partProg = (si) => {
+      const bars = barsOf(si);
+      if (!bars.length) return null;
+      const out = [];
+      for (let i = 0; i < 4; i++) out.push(bars[i % bars.length]);
+      return out.join('|');
+    };
+
+    const pushBars = (progStr, sectionIdx, gap) => {
+      const startBar = this.bars.length;
+      String(progStr || '')
         .split('|')
         .map((s) => s.trim())
-        .filter(Boolean);
-      const startBar = this.bars.length;
-      bars.forEach((barStr, bi) => {
-        const syms = barStr.split(/\s+/).filter(Boolean);
-        const per = this.meter / Math.max(1, syms.length);
-        const chords = syms.map((sym, i) => ({
-          sym,
-          startBeat: beat + i * per,
-          beats: per
-        }));
-        this.bars.push({
-          section: si,
-          barInSection: bi,
-          startBeat: beat,
-          beats: this.meter,
-          chords
+        .filter(Boolean)
+        .forEach((barStr, bi) => {
+          const syms = barStr.split(/\s+/).filter(Boolean);
+          const per = meter / Math.max(1, syms.length);
+          const chords = syms.map((sym, i) => ({
+            sym,
+            startBeat: beat + i * per,
+            beats: per
+          }));
+          this.bars.push({
+            section: sectionIdx,
+            barInSection: bi,
+            startBeat: beat,
+            beats: meter,
+            chords,
+            gap: gap || null
+          });
+          beat += meter;
         });
-        beat += this.meter;
-      });
+      return { startBar, endBar: this.bars.length };
+    };
+
+    const pushGap = (kind, label, prog, nextSection) => {
+      const at = this.bars.length;
+      const startBeat = beat;
+      const gap = { kind, label, startBeat, endBeat: startBeat + 4 * meter, startBar: at, endBar: at, nextSection };
+      const r = pushBars(prog, -1, gap);
+      if (r.endBar === r.startBar) return;
+      gap.startBar = r.startBar;
+      gap.endBar = r.endBar;
+      gap.startBeat = this.bars[r.startBar].startBeat;
+      gap.endBeat = this.bars[r.endBar - 1].startBeat + meter;
+      this.gaps.push(gap);
+    };
+
+    if (withParts && sections.length) {
+      const prog = partProg(0);
+      if (prog) pushGap('intro', '전주', prog, sections[0].name);
+    }
+
+    sections.forEach((sec, si) => {
+      if (withParts && si > 0) {
+        const prog = partProg(si);
+        if (prog) pushGap('interlude', '간주', prog, sec.name);
+      }
+      const startBeat = beat;
+      const startBar = this.bars.length;
+      pushBars(sec.prog, si, null);
       this.sections.push({
         idx: si,
         name: sec.name,
-        startBeat: secStart,
+        startBeat,
         endBeat: beat,
         startBar,
         endBar: this.bars.length
       });
     });
+
     this.totalBeats = beat;
     this.pausedBeat = 0;
     this.loopSection = null;
     this.loopMode = 'all';
+  }
+
+  /* 전주·간주 토글 — 같은 곡에서 박자 위치를 지키며 타임라인을 다시 짠다 */
+  setParts(on, atBeat) {
+    const before = Number.isFinite(atBeat) ? atBeat : (this.playing ? this.getBeat() : this.pausedBeat);
+    const sec = this.sectionAt(before);
+    const inSec = sec ? Math.max(0, before - sec.startBeat) : 0;
+    const secIdx = sec ? sec.idx : -1;
+    const loopMode = this.loopMode;
+    const loopSection = this.loopSection;
+    this.parts = !!on;
+    if (this.song) this.setSong(this.song);
+    this.loopMode = loopMode;
+    this.loopSection = loopSection;
+    let mapped = 0;
+    if (secIdx >= 0 && this.sections[secIdx]) {
+      mapped = this.sections[secIdx].startBeat + inSec;
+    } else if (this.gaps.length && before < this.sections[0]?.startBeat) {
+      mapped = 0;
+    }
+    const range = this.loopRange();
+    mapped = Math.max(range.start, Math.min(range.end - 0.01, mapped));
+    this.pausedBeat = mapped;
+    return mapped;
+  }
+
+  gapAt(beat) {
+    for (const g of this.gaps) {
+      if (beat >= g.startBeat - 1e-6 && beat < g.endBeat - 1e-6) return g;
+    }
+    return null;
   }
 
   barAt(beat) {
@@ -197,7 +311,8 @@ export class BackingEngine {
     for (const s of this.sections) {
       if (beat >= s.startBeat - 1e-6 && beat < s.endBeat - 1e-6) return s;
     }
-    return this.sections[this.sections.length - 1] || null;
+    // 전주·간주처럼 어느 구간에도 속하지 않는 마디는 null (마지막 구간으로 오인하지 않는다)
+    return null;
   }
 
   get spb() {

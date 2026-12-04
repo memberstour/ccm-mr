@@ -1,8 +1,12 @@
 /* 내 MR 파일 플레이어: 파형 · 재생속도 · A-B 반복 · 보컬/반주 EQ */
+import { forcePlaybackSession, unlockIOSAudio } from './audio.js';
+
 export class MRPlayer {
   constructor() {
     this.audio = new Audio();
     this.audio.preload = 'auto';
+    this.audio.setAttribute('playsinline', '');
+    this.audio.setAttribute('webkit-playsinline', '');
     this.url = null;
     this.name = '';
     this.duration = 0;
@@ -97,6 +101,8 @@ export class MRPlayer {
   }
 
   async play() {
+    /* MediaElementSource를 거치면 WebAudio로 출력되므로 무음 스위치 대응이 필요하다 */
+    try { forcePlaybackSession(); unlockIOSAudio(); } catch (e) { /* noop */ }
     this.ensureAudio();
     try { await this.audio.play(); } catch (e) { /* 사용자 탭 필요 */ }
   }

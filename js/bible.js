@@ -1,4 +1,6 @@
 /* 📖 성경 — 개역한글판(KRV) 읽기: 장 선택 · 글자 크기 · 음성 낭독 · 검색 · 북마크/하이라이트 */
+import { forcePlaybackSession, unlockIOSAudio } from './audio.js';
+
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const DATA_URL = 'data/bible-krv.json';
@@ -406,6 +408,8 @@ function updateTtsBtn() {
 function toggleTTS() {
   const synth = window.speechSynthesis;
   if (!synth) { toast('이 브라우저에서는 읽어주기를 지원하지 않습니다'); return; }
+  /* iOS: 낭독도 탭 제스처 안에서 오디오 세션을 playback으로 올려야 무음 스위치에 막히지 않는다 */
+  try { unlockIOSAudio(); } catch (e) { /* noop */ }
   if (state.tts.on) {
     if (state.tts.paused) { synth.resume(); state.tts.paused = false; }
     else { synth.pause(); state.tts.paused = true; }
@@ -418,6 +422,7 @@ function toggleTTS() {
 function speakFrom(start) {
   const synth = window.speechSynthesis;
   if (!synth) { toast('이 브라우저에서는 읽어주기를 지원하지 않습니다'); return; }
+  try { forcePlaybackSession(); } catch (e) { /* noop */ }
   stopTTS();
   state.tts.on = true;
   state.tts.paused = false;

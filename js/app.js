@@ -6,6 +6,7 @@ import { MRPlayer, fmtTime } from './mrplayer.js';
 import { transposeKey, transposeChord, prefersFlat } from './theory.js';
 import { loadHymns, hymnsLoaded, hymnList, getHymn, hymnToSong, searchHymns, HYMN_CATS } from './hymns.js';
 import { openBible, loadBible } from './bible.js';
+import { unlockIOSAudio, forcePlaybackSession, holdPlaybackSession, audioStatus } from './audio.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -31,6 +32,7 @@ const state = {
   bpm: 80,
   arrangement: LS.get('arrangement', 'emotional'),
   countIn: LS.get('countIn', true),
+  gapParts: LS.get('gapParts', true),
   metronome: false,
   levels: Object.assign({}, DEFAULT_LEVELS, LS.get('levels', {})),
   lastLevels: {},
@@ -252,6 +254,7 @@ function renderSong() {
   $('#bpmLabel').textContent = state.bpm;
   $('#countInChk').checked = state.countIn;
   $('#metroChk').checked = state.metronome;
+  if ($('#gapChk')) $('#gapChk').checked = state.gapParts;
 
   updateKeyUI();
   renderArrange();
@@ -467,11 +470,13 @@ function buildPrompterLines() {
   const song = currentSong();
   if (!song) return;
   const ov = state.lyricOverrides[song.id];
+  const firstBeat = engine.sections[0] ? engine.sections[0].startBeat : 0;
   let lines;
-  if (ov && Array.isArray(ov.lines) && ov.lines.length) {
+  if (ov && Array.isArray(ov.lines) && ov.lines.length && (ov.beats == null || ov.beats === engine.totalBeats)) {
+    /* 예전에 저장한 자막은 전주·간주가 없던 타임라인 기준이라, 박자가 바뀌었으면 아래에서 다시 배치한다 */
     lines = ov.lines;
   } else if (ov && ov.text) {
-    lines = autoLayoutLines(ov.text, 0, engine.totalBeats, song.meter || 4);
+    lines = autoLayoutLines(ov.text, firstBeat, engine.totalBeats, song.meter || 4);
   } else {
     lines = buildSongLines(song, engine);
   }
@@ -495,7 +500,7 @@ function syncLyricInput() {
 function saveLyrics(text, lines) {
   const song = currentSong();
   if (!song) return;
-  const rec = { text };
+  const rec = { text, beats: engine.totalBeats, intro: engine.sections[0] ? engine.sections[0].startBeat : 0 };
   if (lines) rec.lines = lines;
   state.lyricOverrides[song.id] = rec;
   LS.set('lyrics', state.lyricOverrides);
@@ -521,18 +526,30 @@ function updateSongDisplay(beat) {
   const bar = engine.barAt(pos);
   const chord = engine.chordNameAt(pos);
   const sec = engine.sectionAt(pos);
+  const gap = engine.gapAt(pos);
   const playBeat = Math.max(0, beat);
 
   updateTransportLabels(playBeat);
 
-  prompter.update(beat, {
+  /* 전주·간주: 자막 대신 남은 마디와 다음 가사 첫 줄을 보여 준다 */
+  const meta = {
     meter,
     chord: chord || '—',
-    section: sec ? sec.name : '',
+    section: gap ? gap.label : (sec ? sec.name : ''),
     key: keyDisplay()
-  });
+  };
+  if (gap) {
+    meta.gap = {
+      label: gap.label,
+      span: gap.endBeat - gap.startBeat,
+      remainBeats: Math.max(0, gap.endBeat - playBeat),
+      next: nextLyricAfter(gap.endBeat)
+    };
+  }
+
+  prompter.update(beat, meta);
   if (state.overlayOpen && state.overlaySource === 'song') {
-    wPrompter.update(beat, { meter, chord: chord || '—', section: sec ? sec.name : '', key: keyDisplay() });
+    wPrompter.update(beat, meta);
     const fill = $('#wProgressFill');
     if (fill) fill.style.width = (engine.totalBeats ? Math.min(100, (playBeat / engine.totalBeats) * 100) : 0) + '%';
   }
@@ -542,6 +559,15 @@ function updateSongDisplay(beat) {
   }
   lastChord = chord;
   lastSection = sec ? sec.idx : -1;
+}
+
+/* 다음에 나올 가사 첫 줄 (전주·간주 안내용) */
+function nextLyricAfter(beat) {
+  const lines = prompter.lines || [];
+  for (const l of lines) {
+    if (l.start >= beat - 1e-4) return l.text;
+  }
+  return '';
 }
 
 function updateTransportLabels(beat) {
@@ -577,14 +603,138 @@ async function togglePlay() {
     updateTransportLabels(0);
     return;
   }
+  /* iOS: 탭 제스처와 같은 콜백에서(await 전에) 오디오 잠금을 풀어야 소리가 난다 */
+  wakeAudioNow();
   const from = state.pendingBeat != null ? state.pendingBeat : engine.loopRange().start;
   state.pendingBeat = null;
   await engine.start(from);
   updatePlayUI();
+  syncSessionHold();
+  armAudioWatch();
 }
 
-engine.onState = () => updatePlayUI();
-engine.onEnd = () => { updatePlayUI(); toast('반주가 끝났습니다'); };
+/* ── iOS 오디오 경로 ──────────────────────────────────── */
+/* 제스처가 닿는 즉시: 오디오 세션 playback + AudioContext 생성/resume + 무음 버퍼 */
+function wakeAudioNow() {
+  try { unlockIOSAudio(); } catch (e) { /* noop */ }
+  try { engine.wake(); } catch (e) { /* noop */ }
+}
+
+/* 재생 중일 때만 무음 루프로 오디오 세션을 붙잡아 둔다 */
+function syncSessionHold() {
+  try { holdPlaybackSession(engine.playing || mr.playing); } catch (e) { /* noop */ }
+}
+
+const audioWatch = { timer: null, tries: 0, dismissed: false };
+
+function armAudioWatch() {
+  clearTimeout(audioWatch.timer);
+  audioWatch.tries = 0;
+  audioWatch.timer = setTimeout(audioWatchTick, 1100);
+}
+
+/* 마스터 출력에 실제 신호가 있는지 (무음 재생 진단) */
+function audioHasSignal() {
+  const ctx = engine.ctx;
+  if (!ctx || !engine.master) return true;
+  const levels = engine.levels || {};
+  const sum = ['piano', 'pad', 'bass', 'drums', 'click'].reduce((a, k) => a + (levels[k] || 0), 0);
+  if (sum < 0.02) return true; // 모든 페이더가 꺼진 경우는 안내하지 않는다
+  try {
+    if (!audioWatch.analyser || audioWatch.analyserCtx !== ctx) {
+      audioWatch.analyser = ctx.createAnalyser();
+      audioWatch.analyser.fftSize = 2048;
+      audioWatch.analyserCtx = ctx;
+      engine.master.connect(audioWatch.analyser);
+    }
+    const buf = new Float32Array(audioWatch.analyser.fftSize);
+    audioWatch.analyser.getFloatTimeDomainData(buf);
+    let s = 0;
+    for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i];
+    return Math.sqrt(s / buf.length) > 0.0008;
+  } catch (e) { return true; }
+}
+
+async function audioWatchTick() {
+  if (!engine.playing) return;
+  const ctx = engine.ctx;
+  if (!ctx) { revealAudioHint('no-context'); return; }
+  if (ctx.state !== 'running') {
+    try { await ctx.resume(); } catch (e) { /* noop */ }
+    await new Promise((r) => setTimeout(r, 260));
+  }
+  if (!engine.playing) return;
+  if (audioHasSignal()) { hideAudioHint(); return; }
+  if (audioWatch.tries++ < 2) {
+    audioWatch.timer = setTimeout(audioWatchTick, 900);
+    return;
+  }
+  revealAudioHint(ctx.state !== 'running' ? 'suspended' : 'silent');
+}
+
+function revealAudioHint(reason) {
+  const el = $('#audioHint');
+  if (!el || audioWatch.dismissed) return;
+  const detail = $('#audioHintDetail');
+  if (detail) {
+    detail.textContent = reason === 'suspended'
+      ? '이 브라우저가 오디오를 잠그고 있습니다. 아래 ‘다시 시도’를 눌러 보세요.'
+      : '반주는 돌고 있지만 소리가 기기로 나가지 않고 있습니다.';
+  }
+  el.hidden = false;
+  el.classList.add('show');
+  const wh = $('#wAudioHint');
+  if (wh) wh.hidden = false;
+  /* 모바일에서는 플레이어 아래라 화면 밖일 수 있으니 보이는 자리로 끌어온다 */
+  try { setTimeout(() => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 60); } catch (e) { /* noop */ }
+}
+
+function hideAudioHint() {
+  const el = $('#audioHint');
+  if (el) el.classList.remove('show');
+  const wh = $('#wAudioHint');
+  if (wh) wh.hidden = true;
+}
+
+async function retryAudio() {
+  audioWatch.dismissed = false;
+  audioWatch.tries = 0;
+  wakeAudioNow();
+  const ctx = engine.ctx;
+  if (ctx && ctx.state !== 'running') { try { await ctx.resume(); } catch (e) { /* noop */ } }
+  if (engine.playing) armAudioWatch();
+  else toast('▶ 를 다시 눌러 주세요');
+  if (audioHasSignal()) { hideAudioHint(); toast('소리를 다시 열었습니다'); }
+}
+
+/* 전주·간주 켜기/끄기 — 재생 위치를 구간 안 상대 위치로 지켜 준다 */
+async function setGapParts(on) {
+  const wasPlaying = engine.playing;
+  const at = wasPlaying ? engine.getBeat() : (state.pendingBeat != null ? state.pendingBeat : 0);
+  state.gapParts = !!on;
+  LS.set('gapParts', state.gapParts);
+  if (wasPlaying) engine.stop();
+  const mapped = engine.setParts(state.gapParts, at);
+  engine.setSemis(state.shift);
+  state.pendingBeat = mapped;
+  renderSectionChips();
+  renderLoopSelect();
+  renderChordStrip(0, true);
+  buildPrompterLines();
+  updateTransportLabels(mapped);
+  updateSongDisplay(mapped);
+  updatePlayUI();
+  if (wasPlaying) {
+    await engine.start(mapped);
+    updatePlayUI();
+    syncSessionHold();
+    armAudioWatch();
+  }
+  toast(state.gapParts ? '전주·간주 켜짐 · 구간 앞 4마디' : '전주·간주 꺼짐');
+}
+
+engine.onState = () => { updatePlayUI(); syncSessionHold(); };
+engine.onEnd = () => { updatePlayUI(); syncSessionHold(); toast('반주가 끝났습니다'); };
 
 function setShift(v) {
   const song = currentSong();
@@ -907,8 +1057,11 @@ function bind() {
   $('#worshipBtn').addEventListener('click', openWorship);
   $('#worshipClose').addEventListener('click', closeWorship);
   $('#wPlayBtn').addEventListener('click', () => {
+    wakeAudioNow();
     if (state.overlaySource === 'mr' && mr.hasFile) mr.toggle();
     else togglePlay();
+    setTimeout(syncSessionHold, 120);
+    if (state.overlaySource !== 'mr') armAudioWatch();
   });
   $('#wPrevBtn').addEventListener('click', () => gotoAdjacentSong(-1));
   $('#wNextSongBtn').addEventListener('click', () => gotoAdjacentSong(1));
@@ -918,6 +1071,45 @@ function bind() {
     if (e.key === 'Escape' && state.overlayOpen) closeWorship();
   });
 
+  /* iOS 오디오 안내 배너 */
+  const retryBtn = $('#audioRetryBtn');
+  if (retryBtn) retryBtn.addEventListener('click', retryAudio);
+  const hintClose = $('#audioHintClose');
+  if (hintClose) {
+    hintClose.addEventListener('click', () => {
+      audioWatch.dismissed = true;
+      hideAudioHint();
+    });
+  }
+
+  /* 어떤 탭이든 들어오는 즉시 오디오 세션을 playback으로 열어 둔다 (iOS 무음 스위치 대응) */
+  const gestureWake = () => {
+    forcePlaybackSession();
+    if (!engine.ctx) { try { engine.wake(); } catch (e) { /* noop */ } }
+    else if (!engine.playing && engine.ctx.state !== 'running') {
+      try {
+        const p = engine.ctx.resume();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch (e) { /* noop */ }
+    }
+  };
+  ['pointerdown', 'touchstart', 'click'].forEach((ev) => {
+    window.addEventListener(ev, gestureWake, { passive: true, capture: true });
+  });
+
+  /* 다른 앱을 다녀와도 반주가 다시 들리도록 */
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { holdPlaybackSession(false); return; }
+    if (engine.playing) {
+      forcePlaybackSession();
+      syncSessionHold();
+      if (engine.ctx && engine.ctx.state !== 'running') {
+        engine.ctx.resume().catch(() => {});
+        armAudioWatch();
+      }
+    }
+  });
+
   /* 재생 */
   $('#playBtn').addEventListener('click', togglePlay);
   $('#countInChk').addEventListener('change', (e) => {
@@ -925,6 +1117,7 @@ function bind() {
     engine.setCountIn(state.countIn);
     LS.set('countIn', state.countIn);
   });
+  $('#gapChk').addEventListener('change', (e) => setGapParts(e.target.checked));
   $('#metroChk').addEventListener('change', (e) => {
     state.metronome = e.target.checked;
     engine.setMetronome(state.metronome);
@@ -1020,7 +1213,7 @@ function bind() {
     if (!song) return;
     const text = $('#lyricInput').value;
     if (!text.trim()) { toast('가사를 먼저 붙여넣으세요'); return; }
-    const lines = autoLayoutLines(text, 0, engine.totalBeats, song.meter || 4);
+    const lines = autoLayoutLines(text, engine.sections[0] ? engine.sections[0].startBeat : 0, engine.totalBeats, song.meter || 4);
     saveLyrics(text, lines);
     prompter.setLines(lines);
     toast('자막을 만들었습니다 · ' + lines.length + '줄');
@@ -1099,7 +1292,7 @@ function bind() {
       toast('이 파일을 열 수 없습니다');
     }
   });
-  $('#mrPlayBtn').addEventListener('click', () => mr.toggle());
+  $('#mrPlayBtn').addEventListener('click', () => { wakeAudioNow(); mr.toggle(); setTimeout(syncSessionHold, 120); });
   $('#mrRate').addEventListener('input', (e) => {
     mr.setRate(Number(e.target.value));
     $('#mrRateLabel').textContent = Number(e.target.value).toFixed(2) + '×';
@@ -1172,6 +1365,7 @@ function bind() {
   mr.onSide = (kind) => {
     if (kind === 'ended') toast('MR 재생이 끝났습니다');
     updateMrUI();
+    syncSessionHold();
   };
   mr.onLoaded = () => updateMrUI();
 
@@ -1482,6 +1676,7 @@ function bindHymnal() {
 /* ── 부트스트랩 ───────────────────────────────────────── */
 function boot() {
   document.body.dataset.view = 'studio';
+  engine.parts = state.gapParts !== false;
   applyTheme();
   renderCategories();
   renderLibrary();
@@ -1499,7 +1694,9 @@ function boot() {
 
   drawWave();
   if (SONGS.length) selectSong(SONGS[0].id);
-  window.__ccmr = { engine, state, mr, prompter, mrPrompter, wPrompter, setView, playHymn, selectHymn, loadHymns, loadBible, hymnList, getHymn };
+  window.__ccmr = { engine, state, mr, prompter, mrPrompter, wPrompter, setView, playHymn, selectHymn, loadHymns, loadBible, hymnList, getHymn,
+    audio: { status: audioStatus, retry: retryAudio, reveal: revealAudioHint, hide: hideAudioHint, hasSignal: audioHasSignal },
+    setGapParts };
 
   // 콘티에 새찬송가가 담겨 있으면 목록을 미리 받아 둔다
   if ((state.setlist || []).some((x) => String(x.id).startsWith('hymn-'))) {
