@@ -388,7 +388,7 @@ export class BackingEngine {
       this.buses[k].gain.setTargetAtTime(v, t, 0.06);
     });
     this.buses.click.gain.setTargetAtTime(this.levels.click * 0.6, t, 0.06);
-    const mel = this.melodyOn ? (this.levels.melody ?? DEFAULT_LEVELS.melody) * 0.62 : 0;
+    const mel = this.melodyOn ? (this.levels.melody ?? DEFAULT_LEVELS.melody) * 0.95 : 0;
     this.buses.melody.gain.setTargetAtTime(mel, t, 0.05);
   }
 
@@ -432,11 +432,13 @@ export class BackingEngine {
     const want = { piano: new Set(), pad: new Set(), bass: new Set(), guitar: new Set(), melody: new Set() };
     this.bars.forEach((bar) => {
       bar.chords.forEach((c) => {
-        chordVoicing(c.sym, 0, 48).notes.forEach((n) => want.piano.add(n));
-        chordVoicing(c.sym, 0, 55).notes.forEach((n) => { want.piano.add(n); want.guitar.add(n); });
-        chordVoicing(c.sym, 0, 60).notes.forEach((n) => { want.piano.add(n); want.guitar.add(n + 12); });
-        chordVoicing(c.sym, 0, 48).notes.slice(0, 4).forEach((n) => want.pad.add(n));
-        chordVoicing(c.sym, 0, 60).notes.slice(0, 3).forEach((n) => want.pad.add(n + 12));
+        const v48 = chordVoicing(c.sym, 0, 48);
+        v48.notes.forEach((n) => want.piano.add(n));
+        chordVoicing(c.sym, 0, 55).notes.forEach((n) => want.piano.add(n));
+        chordVoicing(c.sym, 0, 60).notes.forEach((n) => want.piano.add(n));
+        v48.notes.slice(0, 4).forEach((n) => want.pad.add(n));
+        v48.notes.slice(0, 3).forEach((n) => want.pad.add(n + 12));
+        chordVoicing(c.sym, 0, 52).notes.forEach((n) => want.guitar.add(n));
         want.bass.add(bassNote(c.sym, 0));
       });
     });
@@ -621,7 +623,7 @@ export class BackingEngine {
   playMelodyNote(ev, when) {
     const midi = ev.midi + this.semis;
     const dur = Math.max(0.14, ev.dur * this.spb * 0.96);
-    if (this.sample('melody', midi, when, dur, 0.6, this.buses.melody,
+    if (this.sample('melody', midi, when, dur, 0.72, this.buses.melody,
       { attack: 0.012, release: Math.min(0.18, Math.max(0.05, dur * 0.35)) })) return;
     this.lead(midi, when, dur, 0.55);
   }

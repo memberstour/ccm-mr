@@ -30,6 +30,9 @@ const INSTRUMENTS = {
 
 const CONCURRENCY = 4;
 const MAX_TRIES = 2;
+const MAX_SECONDS = 2.6;      // 샘플을 이 길이까지만 남긴다 (긴 음은 루프·엔벨로프로 처리)
+const MONO_BUSES = new Set(['piano', 'guitar', 'bass', 'drum']);  // 리듬·저역은 모노로 디코딩해 메모리 절약
+const MEMORY_LIMIT = 42 * 1024 * 1024;
 
 export class SoundFontBank {
   constructor() {
@@ -39,6 +42,7 @@ export class SoundFontBank {
     this.failed = new Map();      // key → 시도 횟수
     this.queue = [];
     this.queued = new Set();
+    this.bytes = 0;
     this.active = 0;
     this.loaded = 0;
     this.errors = 0;
@@ -118,7 +122,7 @@ export class SoundFontBank {
       ? SF_BASE + '/' + INSTRUMENTS[bus] + '-mp3/' + sfNoteName(midi) + '.mp3'
       : null;
     if (!url) return;
-    this.queue.push({ key, url });
+    this.queue.push({ key, url, bus });
     this.queued.add(key);
     this._pump();
     this._changed();
@@ -130,7 +134,7 @@ export class SoundFontBank {
     const key = 'drum:' + kind;
     if (this.buffers.has(key) || this.pending.has(key) || this.queued.has(key)) return;
     if ((this.failed.get(key) || 0) >= MAX_TRIES) return;
-    this.queue.push({ key, url: DRUM_BASE + '/' + DRUM_FILES[kind] });
+    this.queue.push({ key, url: DRUM_BASE + '/' + DRUM_FILES[kind], bus: 'drum' });
     this.queued.add(key);
     this._pump();
     this._changed();
@@ -164,9 +168,12 @@ export class SoundFontBank {
         const buf = await res.arrayBuffer();
         if (buf.byteLength < 400) throw new Error('empty sample');
         const decoded = await this._decode(buf);
-        this.buffers.set(key, decoded);
+        const small = this._shrink(decoded, MONO_BUSES.has(job.bus));
+        this.buffers.set(key, small);
+        this.bytes += small.length * small.numberOfChannels * 4;
         this.loaded++;
         this.errors = 0;
+        this._evict();
       })());
     }
     try {
@@ -182,6 +189,39 @@ export class SoundFontBank {
       }
     } finally {
       this.pending.delete(key);
+    }
+  }
+
+  /** 디코딩한 버퍼를 짧게·모노로 줄여 메모리를 아낀다 (소리에는 거의 영향 없음) */
+  _shrink(src, mono) {
+    const rate = src.sampleRate;
+    const len = Math.min(src.length, Math.max(1, Math.floor(rate * MAX_SECONDS)));
+    const ch = mono ? 1 : src.numberOfChannels;
+    if (len === src.length && ch === src.numberOfChannels) return src;
+    let out;
+    try { out = this.ctx.createBuffer(ch, len, rate); } catch (e) { return src; }
+    for (let c = 0; c < ch; c++) {
+      const dst = out.getChannelData(c);
+      if (mono && src.numberOfChannels > 1) {
+        const a = src.getChannelData(0);
+        const b = src.getChannelData(1);
+        for (let i = 0; i < len; i++) dst[i] = (a[i] + b[i]) * 0.5;
+      } else {
+        dst.set(src.getChannelData(c).subarray(0, len));
+      }
+    }
+    return out;
+  }
+
+  /* 메모리 상한을 넘으면 먼저 받은 버퍼부터 비운다 (필요하면 다음에 다시 받는다) */
+  _evict() {
+    if (this.bytes <= MEMORY_LIMIT) return;
+    for (const [k, b] of this.buffers) {
+      if (this.bytes <= MEMORY_LIMIT) break;
+      if (k.startsWith('drum:')) continue;
+      this.buffers.delete(k);
+      this.bytes -= b.length * b.numberOfChannels * 4;
+      this.loaded = Math.max(0, this.loaded - 1);
     }
   }
 
