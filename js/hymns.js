@@ -84,6 +84,7 @@ export function hymnToSong(no) {
   let meter = meterNum;
   let tip = '조·박자에 맞춘 기본 반주 코드입니다. 실제 악보의 화성과 다를 수 있으니 필요하면 코드를 고쳐 쓰세요. '
     + '가사를 가사 칸에 붙여넣고 ‘자동 배치’를 누르면 노래방 자막이 만들어집니다.';
+  let melodyId = null;
 
   if (h.ref) {
     const base = SONGS.find((s) => s.id === h.ref);
@@ -100,6 +101,7 @@ export function hymnToSong(no) {
       key = base.key || key;
       bpm = base.bpm || bpm;
       tip = base.tip || tip;
+      melodyId = base.id;
     }
   }
   if (!sections) sections = h.sec || [];
@@ -115,6 +117,7 @@ export function hymnToSong(no) {
     meter,
     sections,
     tip,
+    melodyId,
     hymnNo: h.n,
     hymnKey: h.k,
     hymnMeter: h.m,

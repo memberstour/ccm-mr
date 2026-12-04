@@ -1,6 +1,9 @@
-/* 실시간 반주 엔진 (Web Audio API) — 피아노 · 스트링 패드 · 베이스 · 드럼 · 메트로놈 */
+/* 실시간 반주 엔진 (Web Audio API) — 피아노 · 스트링 패드 · 베이스 · 기타 · 드럼 · 가이드 멜로디
+ * 실제 악기 음원(SoundFont)이 준비되면 그 샘플로, 아직/실패면 신스로 소리를 낸다. */
 import { chordVoicing, bassNote, midiToFreq, transposeChord } from './theory.js';
 import { forcePlaybackSession } from './audio.js';
+import { SoundFontBank } from './soundfont.js';
+import { MELODIES } from './melody.js';
 
 export const ARRANGEMENTS = {
   piano: {
@@ -8,25 +11,25 @@ export const ARRANGEMENTS = {
     icon: '🎹',
     desc: '따뜻한 피아노 한 대로 조용히',
     style: 'ballad',
-    mix: { piano: 1, pad: 0.32, bass: 0.3, drums: 0 }
+    mix: { piano: 1, pad: 0.32, bass: 0.3, drums: 0, guitar: 0.2 }
   },
   emotional: {
     name: '감동주의',
     icon: '🎻',
     desc: '스트링이 감싸는 영화 같은 반주',
     style: 'emotional',
-    mix: { piano: 0.95, pad: 0.95, bass: 0.55, drums: 0.3 }
+    mix: { piano: 0.95, pad: 0.95, bass: 0.55, drums: 0.3, guitar: 0.3 }
   },
   anthem: {
     name: '소름주의',
     icon: '🔥',
     desc: '풀밴드 · 베이스 · 드럼 빌드업',
     style: 'anthem',
-    mix: { piano: 1, pad: 1, bass: 1, drums: 1 }
+    mix: { piano: 1, pad: 1, bass: 1, drums: 1, guitar: 0.45 }
   }
 };
 
-export const DEFAULT_LEVELS = { piano: 0.85, pad: 0.6, bass: 0.5, drums: 0.55, click: 0.45 };
+export const DEFAULT_LEVELS = { piano: 0.85, pad: 0.6, bass: 0.5, guitar: 0.4, drums: 0.55, click: 0.45, melody: 0.72 };
 
 function makeNoise(ctx, seconds) {
   const len = Math.floor(ctx.sampleRate * seconds);
@@ -72,6 +75,16 @@ export class BackingEngine {
     this.totalBeats = 0;
     this.onEnd = null;
     this.onState = null;
+
+    /* 리얼 악기 · 멜로디 가이드 */
+    this.sf = new SoundFontBank();
+    this.onSf = null;
+    this.sf.onChange = (stats) => { if (this.onSf) this.onSf(stats); };
+    this.melodyOn = true;
+    this.melodyEvents = [];
+    this.hasMelody = false;
+    this.lastMelBeat = null;
+    this.melCursor = 0;
   }
 
   /* 컨텍스트와 그래프를 동기로 만든다 (제스처 안에서도 호출 가능해야 함) */
@@ -97,8 +110,10 @@ export class BackingEngine {
     this.master.connect(comp);
     comp.connect(ctx.destination);
 
+    this.sf.attach(ctx);
+
     this.buses = {};
-    ['piano', 'pad', 'bass', 'drums', 'click'].forEach((k) => {
+    ['piano', 'pad', 'bass', 'guitar', 'drums', 'click', 'melody'].forEach((k) => {
       const g = ctx.createGain();
       g.gain.value = 0;
       g.connect(this.master);
@@ -114,6 +129,9 @@ export class BackingEngine {
     this.reverbSend.connect(this.convolver);
     this.convolver.connect(this.reverbGain);
     this.reverbGain.connect(this.master);
+    this.melodySend = ctx.createGain();
+    this.melodySend.gain.value = 0.5;
+    this.melodySend.connect(this.reverbSend);
 
     this.noise = makeNoise(ctx, 2);
     return ctx;
@@ -139,6 +157,7 @@ export class BackingEngine {
       src.start(0);
     } catch (e) { /* noop */ }
     this.applyMix();
+    this.planSamples();
     return ctx;
   }
 
@@ -249,6 +268,8 @@ export class BackingEngine {
     this.pausedBeat = 0;
     this.loopSection = null;
     this.loopMode = 'all';
+    this.buildMelody();
+    this.planSamples();
   }
 
   /* 전주·간주 토글 — 같은 곡에서 박자 위치를 지키며 타임라인을 다시 짠다 */
@@ -362,11 +383,82 @@ export class BackingEngine {
     if (!this.buses) return;
     const a = ARRANGEMENTS[this.arrangement] || ARRANGEMENTS.emotional;
     const t = this.ctx.currentTime;
-    ['piano', 'pad', 'bass', 'drums'].forEach((k) => {
+    ['piano', 'pad', 'bass', 'guitar', 'drums'].forEach((k) => {
       const v = (this.levels[k] ?? DEFAULT_LEVELS[k]) * (a.mix[k] ?? 1) * 0.9;
       this.buses[k].gain.setTargetAtTime(v, t, 0.06);
     });
     this.buses.click.gain.setTargetAtTime(this.levels.click * 0.6, t, 0.06);
+    const mel = this.melodyOn ? (this.levels.melody ?? DEFAULT_LEVELS.melody) * 0.62 : 0;
+    this.buses.melody.gain.setTargetAtTime(mel, t, 0.05);
+  }
+
+  /* ── 리얼 악기 · 멜로디 가이드 ─────────────────────── */
+  setMelody(on) {
+    this.melodyOn = !!on;
+    this.applyMix();
+  }
+
+  setMelodyLevel(v) {
+    this.levels.melody = Math.max(0, Math.min(1, Number(v)));
+    this.applyMix();
+  }
+
+  sfStats() {
+    return this.sf ? this.sf.stats() : { status: 'idle', loaded: 0, queued: 0, errors: 0 };
+  }
+
+  /* 곡의 구간·박자 위에 멜로디 노트를 절대 박으로 펼친다 */
+  buildMelody() {
+    this.melodyEvents = [];
+    const mel = this.song ? (MELODIES[this.song.id] || MELODIES[this.song.melodyId]) : null;
+    this.hasMelody = !!(mel && (mel.sections || []).length);
+    if (!this.hasMelody) return;
+    mel.sections.forEach((notes, si) => {
+      const sec = this.sections[si];
+      if (!sec || !notes) return;
+      notes.forEach(([b, d, midi]) => {
+        this.melodyEvents.push({ beat: sec.startBeat + b, dur: d, midi });
+      });
+    });
+    this.melodyEvents.sort((a, b) => a.beat - b.beat);
+    this.lastMelBeat = null;
+    this.melCursor = 0;
+  }
+
+  /* 곡에서 실제로 쓰는 음높이만 미리 받아 둔다 (수십 개, 1MB 남짓) */
+  planSamples() {
+    const sf = this.sf;
+    if (!sf || !sf.ctx || !this.bars.length) return;
+    const want = { piano: new Set(), pad: new Set(), bass: new Set(), guitar: new Set(), melody: new Set() };
+    this.bars.forEach((bar) => {
+      bar.chords.forEach((c) => {
+        chordVoicing(c.sym, 0, 48).notes.forEach((n) => want.piano.add(n));
+        chordVoicing(c.sym, 0, 55).notes.forEach((n) => { want.piano.add(n); want.guitar.add(n); });
+        chordVoicing(c.sym, 0, 60).notes.forEach((n) => { want.piano.add(n); want.guitar.add(n + 12); });
+        chordVoicing(c.sym, 0, 48).notes.slice(0, 4).forEach((n) => want.pad.add(n));
+        chordVoicing(c.sym, 0, 60).notes.slice(0, 3).forEach((n) => want.pad.add(n + 12));
+        want.bass.add(bassNote(c.sym, 0));
+      });
+    });
+    this.melodyEvents.forEach((ev) => want.melody.add(ev.midi));
+    const mix = (ARRANGEMENTS[this.arrangement] || ARRANGEMENTS.emotional).mix;
+    Object.keys(want).forEach((bus) => {
+      const audible = bus === 'melody'
+        ? (this.melodyOn && this.hasMelody && (this.levels.melody ?? DEFAULT_LEVELS.melody) > 0)
+        : ((this.levels[bus] ?? DEFAULT_LEVELS[bus]) > 0 && (mix[bus] ?? 1) > 0);
+      if (!audible) return;
+      want[bus].forEach((n) => sf.want(bus, n));
+    });
+    if ((this.levels.drums ?? DEFAULT_LEVELS.drums) > 0 && (mix.drums ?? 0) > 0) {
+      ['kick', 'snare', 'hat'].forEach((k) => sf.wantDrum(k));
+    }
+  }
+
+  /* 샘플이 있으면 샘플로, 없으면 false (호출한 쪽이 신스로 대체) */
+  sample(bus, midi, time, dur, vel, dest, opts) {
+    const sf = this.sf;
+    if (!sf || !sf.enabled || !this.ctx) return false;
+    return sf.play(bus, midi, time, dur, vel, dest || this.buses[bus], opts);
   }
 
   setBpm(v) {
@@ -401,6 +493,8 @@ export class BackingEngine {
     this.nextStep = Math.round((startBeat - leading) * 2);
     this.nextTime = this.originTime;
     this.applyMix();
+    this.planSamples();
+    this.lastMelBeat = null;
     if (this.master) {
       this.master.gain.cancelScheduledValues(ctx.currentTime);
       this.master.gain.setValueAtTime(Math.max(0.0001, this.masterLevel * 0.25), ctx.currentTime);
@@ -442,6 +536,7 @@ export class BackingEngine {
     this.originTime = now + 0.04;
     this.nextStep = Math.round(b * 2);
     this.nextTime = this.originTime;
+    this.lastMelBeat = null;
   }
 
   getBeat() {
@@ -462,6 +557,7 @@ export class BackingEngine {
     const ctx = this.ctx;
     const now = ctx.currentTime;
     const range = this.loopRange();
+    this.tickMelody(now, range);
     let guard = 0;
     while (this.nextTime < now + 0.18 && guard++ < 400) {
       const beat = this.nextStep * 0.5;
@@ -487,6 +583,47 @@ export class BackingEngine {
   anchorWrap(time, beat) {
     this.originTime = time;
     this.originBeat = beat;
+  }
+
+  /* ── 멜로디 가이드 스케줄 ───────────────────────────── */
+  melodyIndexAt(beat) {
+    const ev = this.melodyEvents;
+    let lo = 0, hi = ev.length - 1, ans = ev.length;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (ev[mid].beat >= beat - 1e-6) { ans = mid; hi = mid - 1; }
+      else lo = mid + 1;
+    }
+    return ans;
+  }
+
+  tickMelody(now, range) {
+    if (!this.playing || !this.melodyOn || !this.melodyEvents.length) return;
+    const beat = this.getBeat();
+    const prev = this.lastMelBeat;
+    if (prev == null || beat < prev - 0.9) {
+      this.melCursor = this.melodyIndexAt(beat - 0.06);
+    }
+    this.lastMelBeat = beat;
+    const horizon = beat + 0.26 / this.spb;
+    let guard = 0;
+    while (this.melCursor < this.melodyEvents.length && guard++ < 240) {
+      const ev = this.melodyEvents[this.melCursor];
+      if (ev.beat > horizon) break;
+      if (ev.beat >= range.start - 1e-6 && ev.beat < range.end - 1e-6 && ev.beat >= beat - 0.14) {
+        const when = Math.max(now + 0.004, now + (ev.beat - beat) * this.spb);
+        this.playMelodyNote(ev, when);
+      }
+      this.melCursor++;
+    }
+  }
+
+  playMelodyNote(ev, when) {
+    const midi = ev.midi + this.semis;
+    const dur = Math.max(0.14, ev.dur * this.spb * 0.96);
+    if (this.sample('melody', midi, when, dur, 0.6, this.buses.melody,
+      { attack: 0.012, release: Math.min(0.18, Math.max(0.05, dur * 0.35)) })) return;
+    this.lead(midi, when, dur, 0.55);
   }
 
   scheduleStep(step, time) {
@@ -519,6 +656,19 @@ export class BackingEngine {
       v.notes.slice(0, 4).forEach((n, i) => this.pad(n, time + 0.02 * i, padDur, (style === 'ballad' ? 0.7 : 1.15) * intensity));
       if (style !== 'ballad') {
         v.notes.slice(0, 3).forEach((n, i) => this.pad(n + 12, time + 0.02 * i, padDur, 0.55 * intensity));
+      }
+    }
+
+    /* 어쿠스틱 기타 — 코드를 살짝 스트럼하고 약한 박에 아르페지오를 었는다 */
+    const mixG = (ARRANGEMENTS[this.arrangement] || ARRANGEMENTS.emotional).mix.guitar || 0;
+    if (mixG > 0 && (this.levels.guitar ?? DEFAULT_LEVELS.guitar) > 0) {
+      const gv = chordVoicing(chord.sym, this.semis, 52);
+      if (onset) {
+        const gdur = Math.max(0.5, Math.min(chord.beats * this.spb * 0.9, 2.2));
+        gv.notes.forEach((n, i) => this.guitar(n, time + i * 0.028, gdur, 0.5 * (0.7 + 0.3 * intensity)));
+      } else if (sib % 2 === 1 && gv.notes.length) {
+        const pick = gv.notes[(sib + bar.chords.indexOf(chord)) % gv.notes.length];
+        this.guitar(pick, time, this.spb * 0.8, 0.24);
       }
     }
 
@@ -571,6 +721,8 @@ export class BackingEngine {
   piano(midi, time, dur, vel) {
     const ctx = this.ctx;
     if (!ctx || vel <= 0.001) return;
+    if (this.sample('piano', midi, time, Math.min(dur, 4.2), vel * 0.82, this.buses.piano,
+      { attack: 0.004, release: Math.min(0.3, Math.max(0.06, dur * 0.35)) })) return;
     const f = midiToFreq(midi);
     const g = ctx.createGain();
     const filt = ctx.createBiquadFilter();
@@ -603,6 +755,8 @@ export class BackingEngine {
   pad(midi, time, dur, vel) {
     const ctx = this.ctx;
     if (!ctx || vel <= 0.001) return;
+    if (this.sample('pad', midi, time, dur, vel * 0.42, this.buses.pad,
+      { attack: Math.min(0.4, Math.max(0.08, dur * 0.2)), loop: true, release: 0.32 })) return;
     const f = midiToFreq(midi);
     const g = ctx.createGain();
     const filt = ctx.createBiquadFilter();
@@ -634,6 +788,8 @@ export class BackingEngine {
   bass(midi, time, dur, vel) {
     const ctx = this.ctx;
     if (!ctx || vel <= 0.001) return;
+    if (this.sample('bass', midi, time, Math.max(0.2, dur * 0.95), vel * 0.72, this.buses.bass,
+      { attack: 0.006, release: 0.07 })) return;
     const f = midiToFreq(midi);
     const g = ctx.createGain();
     const filt = ctx.createBiquadFilter();
@@ -662,6 +818,8 @@ export class BackingEngine {
 
   kick(time, vel) {
     const ctx = this.ctx;
+    if (!ctx) return;
+    if (this.sf.playDrum('kick', time, vel * 0.85, this.buses.drums)) return;
     const o = ctx.createOscillator();
     const g = ctx.createGain();
     o.type = 'sine';
@@ -678,6 +836,8 @@ export class BackingEngine {
 
   snare(time, vel) {
     const ctx = this.ctx;
+    if (!ctx) return;
+    if (this.sf.playDrum('snare', time, vel * 0.75, this.buses.drums)) return;
     const src = ctx.createBufferSource();
     src.buffer = this.noise;
     const bp = ctx.createBiquadFilter();
@@ -708,6 +868,8 @@ export class BackingEngine {
 
   hat(time, vel, open = false) {
     const ctx = this.ctx;
+    if (!ctx) return;
+    if (this.sf.playDrum('hat', time, vel * 0.5, this.buses.drums, open ? { dur: 0.24, rate: 0.88, release: 0 } : { rate: 1.04 })) return;
     const src = ctx.createBufferSource();
     src.buffer = this.noise;
     const hp = ctx.createBiquadFilter();
@@ -723,6 +885,74 @@ export class BackingEngine {
     g.connect(this.buses.drums);
     src.start(time, Math.random() * 1.4);
     src.stop(time + d + 0.02);
+  }
+
+  /* 어쿠스틱 기타 한 음 (샘플 없으면 신스) */
+  guitar(midi, time, dur, vel) {
+    const ctx = this.ctx;
+    if (!ctx || vel <= 0.001) return;
+    if (this.sample('guitar', midi, time, Math.min(dur, 2.4), vel * 0.7, this.buses.guitar,
+      { attack: 0.004, release: Math.min(0.2, Math.max(0.05, dur * 0.3)) })) return;
+    const f = midiToFreq(midi);
+    const g = ctx.createGain();
+    const filt = ctx.createBiquadFilter();
+    filt.type = 'lowpass';
+    filt.frequency.value = Math.min(5200, Math.max(900, f * 5));
+    g.connect(filt);
+    filt.connect(this.buses.guitar);
+    filt.connect(this.reverbSend);
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.value = f;
+    const o2 = ctx.createOscillator();
+    o2.type = 'sawtooth';
+    o2.frequency.value = f * 2.01;
+    const g2 = ctx.createGain();
+    g2.gain.value = 0.18;
+    o.connect(g);
+    o2.connect(g2);
+    g2.connect(g);
+    const peak = Math.max(0.0006, vel * 0.16);
+    const end = time + Math.max(0.16, Math.min(dur, 2.4));
+    g.gain.setValueAtTime(0.0001, time);
+    g.gain.exponentialRampToValueAtTime(peak, time + 0.006);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0004, peak * 0.25), time + Math.min(0.4, (end - time) * 0.7));
+    g.gain.exponentialRampToValueAtTime(0.0001, end);
+    o.start(time);
+    o2.start(time);
+    o.stop(end + 0.05);
+    o2.stop(end + 0.05);
+  }
+
+  /* 가이드 멜로디 신스 (샘플이 아직/없을 때) — 부드러운 벨·전기피아노 끝 */
+  lead(midi, time, dur, vel) {
+    const ctx = this.ctx;
+    if (!ctx || vel <= 0.001) return;
+    const f = midiToFreq(midi);
+    const g = ctx.createGain();
+    const filt = ctx.createBiquadFilter();
+    filt.type = 'lowpass';
+    filt.frequency.value = Math.min(6000, Math.max(1400, f * 6));
+    g.connect(filt);
+    filt.connect(this.buses.melody);
+    filt.connect(this.melodySend);
+    [[1, 1, 'sine'], [2, 0.22, 'sine'], [3, 0.07, 'triangle']].forEach(([mult, amp, type]) => {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.value = f * mult;
+      const og = ctx.createGain();
+      og.gain.value = amp;
+      o.connect(og);
+      og.connect(g);
+      o.start(time);
+      o.stop(time + dur + 0.3);
+    });
+    const peak = Math.max(0.0008, vel * 0.2);
+    const end = time + Math.max(0.14, dur);
+    g.gain.setValueAtTime(0.0001, time);
+    g.gain.linearRampToValueAtTime(peak, time + 0.015);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0005, peak * 0.5), time + Math.min(0.35, (end - time) * 0.6));
+    g.gain.exponentialRampToValueAtTime(0.0001, end);
   }
 
   crash(time, vel) {

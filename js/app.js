@@ -6,6 +6,7 @@ import { MRPlayer, fmtTime } from './mrplayer.js';
 import { transposeKey, transposeChord, prefersFlat } from './theory.js';
 import { loadHymns, hymnsLoaded, hymnList, getHymn, hymnToSong, searchHymns, HYMN_CATS } from './hymns.js';
 import { openBible, loadBible } from './bible.js';
+import { MELODIES } from './melody.js';
 import { unlockIOSAudio, forcePlaybackSession, holdPlaybackSession, audioStatus } from './audio.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -33,6 +34,7 @@ const state = {
   arrangement: LS.get('arrangement', 'emotional'),
   countIn: LS.get('countIn', true),
   gapParts: LS.get('gapParts', true),
+  melodyOn: LS.get('melody', true),
   metronome: false,
   levels: Object.assign({}, DEFAULT_LEVELS, LS.get('levels', {})),
   lastLevels: {},
@@ -259,6 +261,8 @@ function renderSong() {
   updateKeyUI();
   renderArrange();
   renderFaders();
+  renderMelodyUI();
+  renderSfBadge();
   renderSectionChips();
   renderLoopSelect();
   renderChordStrip(0, true);
@@ -334,13 +338,16 @@ function renderFaders() {
     ['piano', '🎹 피아노'],
     ['pad', '🎻 스트링'],
     ['bass', '🎸 베이스'],
+    ['guitar', '🪕 기타'],
     ['drums', '🥁 드럼'],
+    ['melody', '🎵 멜로디'],
     ['click', '🎚 메트로놈']
   ];
   wrap.innerHTML = '';
   defs.forEach(([bus, label]) => {
     const row = document.createElement('div');
     row.className = 'fader';
+    row.dataset.bus = bus;
     row.innerHTML = `<button type="button" class="fader-label" title="켜기 / 끄기">${label}</button>` +
       `<input type="range" min="0" max="1" step="0.02" value="${state.levels[bus]}" aria-label="${label} 볼륨">` +
       `<span class="val">${Math.round(state.levels[bus] * 100)}</span>`;
@@ -354,7 +361,9 @@ function renderFaders() {
       row.classList.toggle('off', state.levels[bus] === 0);
       nameBtn.setAttribute('aria-pressed', state.levels[bus] > 0 ? 'true' : 'false');
       engine.setLevel(bus, state.levels[bus]);
+      if (bus === 'melody') engine.setMelodyLevel(state.levels[bus]);
       LS.set('levels', state.levels);
+      if (bus === 'guitar') engine.planSamples();
     };
     input.addEventListener('input', () => apply(Number(input.value)));
     nameBtn.addEventListener('click', () => {
@@ -372,6 +381,52 @@ function renderFaders() {
 
 function loadMixerChecks() {
   $$('#arrangeBtns button').forEach((b) => b.classList.toggle('active', b.dataset.arr === state.arrangement));
+}
+
+/* ── 리얼 악기 배지 · 멜로디 가이드 표시 ───────────────── */
+function renderSfBadge(stats) {
+  const btn = $('#sfBadge');
+  if (!btn) return;
+  const s = stats || engine.sfStats();
+  btn.dataset.status = s.status;
+  const ico = $('#sfBadgeIco');
+  const txt = $('#sfBadgeText');
+  if (!ico || !txt) return;
+  if (s.status === 'ready') {
+    ico.textContent = '🎹';
+    txt.textContent = '리얼 악기 ON';
+    btn.title = `FluidR3 사운드폰트 샘플 ${s.loaded}개 사용 중 · 실패 ${s.errors}개`;
+  } else if (s.status === 'loading') {
+    ico.textContent = '🎻';
+    txt.textContent = `리얼 악기 로딩 중… ${s.loaded}/${s.loaded + s.queued}`;
+    btn.title = '실제 악기 음원을 받아오는 중입니다';
+  } else if (s.status === 'failed') {
+    ico.textContent = '🎹';
+    txt.textContent = '신스 모드 · 다시 시도';
+    btn.title = '음원을 받지 못해 기본 신스로 연주 중입니다 · 눌러서 다시 시도';
+  } else if (s.status === 'off') {
+    ico.textContent = '🎹';
+    txt.textContent = '신스 모드';
+    btn.title = '기본 신스 반주 · 눌러서 리얼 악기 다시 시도';
+  } else {
+    ico.textContent = '🎻';
+    txt.textContent = '리얼 악기 준비';
+    btn.title = '재생을 누르면 실제 악기 음원을 받아옵니다';
+  }
+}
+
+function renderMelodyUI() {
+  const song = currentSong();
+  const has = !!(song && engine.hasMelody);
+  const chk = $('#melodyChk');
+  if (chk) chk.checked = !!state.melodyOn;
+  const cov = $('#melodyCoverage');
+  if (cov) {
+    cov.textContent = has ? '🎼 실제 주선율' : '이 곡은 코드 반주 전용';
+    cov.classList.toggle('on', has);
+  }
+  const row = document.querySelector('#faders .fader[data-bus=melody]');
+  if (row) row.classList.toggle('na', !has);
 }
 
 /* 구간 */
@@ -648,7 +703,7 @@ function audioHasSignal() {
   const ctx = engine.ctx;
   if (!ctx || !engine.master) return true;
   const levels = engine.levels || {};
-  const sum = ['piano', 'pad', 'bass', 'drums', 'click'].reduce((a, k) => a + (levels[k] || 0), 0);
+  const sum = ['piano', 'pad', 'bass', 'guitar', 'drums', 'click', 'melody'].reduce((a, k) => a + (levels[k] || 0), 0);
   if (sum < 0.02) return true; // 모든 페이더가 꺼진 경우는 안내하지 않는다
   try {
     if (!audioWatch.analyser || audioWatch.analyserCtx !== ctx) {
@@ -1143,6 +1198,23 @@ function bind() {
     LS.set('countIn', state.countIn);
   });
   $('#gapChk').addEventListener('change', (e) => setGapParts(e.target.checked));
+  $('#melodyChk').addEventListener('change', (e) => {
+    state.melodyOn = e.target.checked;
+    engine.setMelody(state.melodyOn);
+    LS.set('melody', state.melodyOn);
+    if (state.melodyOn) engine.planSamples();
+    renderMelodyUI();
+    toast(state.melodyOn
+      ? (engine.hasMelody ? '🎵 멜로디 가이드 켜짐' : '이 곡은 코드 반주 전용입니다')
+      : '멜로디 가이드 꺼짐');
+  });
+  const sfBadge = $('#sfBadge');
+  if (sfBadge) sfBadge.addEventListener('click', () => {
+    engine.sf.retry();
+    engine.planSamples();
+    renderSfBadge();
+    toast('리얼 악기 음원을 다시 불러옵니다');
+  });
   $('#metroChk').addEventListener('change', (e) => {
     state.metronome = e.target.checked;
     engine.setMetronome(state.metronome);
@@ -1599,6 +1671,7 @@ function renderHymnDetail(n) {
       <span class="badge key">원곡 ${escapeHtml(h.k)}</span>
       <span class="badge">${escapeHtml(h.m)}</span>
       <span class="badge">${song.bpm} BPM</span>
+      ${MELODIES[song.melodyId || song.id] ? '<span class="badge melody">🎵 멜로디 가이드</span>' : ''}
       ${h.ref ? '<span class="badge hymn">가사 1절 내장</span>' : '<span class="badge">가사는 붙여넣기</span>'}
     </div>
     <div class="hd-actions">
@@ -1720,11 +1793,18 @@ function boot() {
   engine.setLevel('drums', state.levels.drums);
   engine.setLevel('click', state.levels.click);
   engine.setCountIn(state.countIn);
+  engine.setMelody(state.melodyOn);
+  engine.setLevel('melody', state.levels.melody);
+  engine.setLevel('guitar', state.levels.guitar);
+  engine.onSf = renderSfBadge;
+  renderSfBadge();
+  renderMelodyUI();
 
   drawWave();
   if (SONGS.length) selectSong(SONGS[0].id);
   window.__ccmr = { engine, state, mr, prompter, mrPrompter, wPrompter, setView, playHymn, selectHymn, loadHymns, loadBible, hymnList, getHymn,
     audio: { status: audioStatus, retry: retryAudio, reveal: revealAudioHint, hide: hideAudioHint, hasSignal: audioHasSignal },
+    sf: engine.sf, renderSfBadge, renderMelodyUI,
     setGapParts };
 
   // 콘티에 새찬송가가 담겨 있으면 목록을 미리 받아 둔다

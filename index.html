@@ -8,6 +8,7 @@
 <meta name="description" content="코드 진행 기반 실시간 반주와 노래방 자막으로 찬양·CCM MR을 연습하는 스튜디오. 새찬송가 645장 검색·반주와 개역한글 성경 읽기(음성 낭독·검색·북마크)를 함께 담았습니다.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230d1018'/><text y='68' x='50' font-size='56' text-anchor='middle' fill='%23ffc86b'>♪</text></svg>">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://raw.githubusercontent.com" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -31,6 +32,9 @@
       <button id="searchClear" class="search-clear" aria-label="검색 지우기" hidden>✕</button>
     </div>
     <div class="topbar-actions">
+      <button id="sfBadge" class="sf-badge" type="button" title="실제 악기 음원(SoundFont) 상태 · 눌러서 다시 불러오기" aria-live="polite">
+        <span class="sf-ico" id="sfBadgeIco">🎻</span><span id="sfBadgeText">리얼 악기 준비</span>
+      </button>
       <button id="themeBtn" class="icon-btn" title="다크/라이트 테마" aria-label="테마 전환">🌙</button>
       <button id="worshipBtn" class="btn btn-gold">
         <span class="ico">⛶</span><span class="label">예배·노래방 모드</span><span class="label-short">예배</span>
@@ -46,7 +50,7 @@
 
   <div class="notice-bar" role="note">
     <span class="notice-ico">🎵</span>
-    <p><strong>저작권 안내</strong> · 내장 반주는 코드 진행 기반 실시간 신스 반주이며, 보유하신 MR 파일도 불러와 연습할 수 있습니다. CCM 곡은 가사 대신 코드·섹션을 수록했고, 가사를 붙여넣으면 노래방 자막이 자동으로 만들어집니다. 새찬송가 645장은 가사 없이 조·박자·기본 반주 코드를, 성경은 퍼블릭 도메인 개역한글판 본문을 담았습니다.</p>
+    <p><strong>저작권 안내</strong> · 내장 반주는 코드 진행을 실제 악기 음원(피아노·기타·스트링·베이스·드럼)으로 연주하며, 멜로디 가이드는 퍼블릭 도메인 찬송가 5곡에만 담았습니다. 보유하신 MR 파일도 불러와 연습할 수 있습니다. CCM 곡은 가사 대신 코드·섹션을 수록했고, 가사를 붙여넣으면 노래방 자막이 자동으로 만들어집니다. 새찬송가 645장은 가사 없이 조·박자·기본 반주 코드를, 성경은 퍼블릭 도메인 개역한글판 본문을 담았습니다.</p>
   </div>
 
   <main class="layout" id="viewStudio">
@@ -121,6 +125,8 @@
           <label class="switch"><input id="countInChk" type="checkbox" checked><span>카운트인</span></label>
           <label class="switch"><input id="metroChk" type="checkbox"><span>메트로놈</span></label>
           <label class="switch gap-switch"><input id="gapChk" type="checkbox" checked><span>🎹 전주·간주</span></label>
+          <label class="switch melody-switch"><input id="melodyChk" type="checkbox" checked><span>🎵 멜로디 가이드</span></label>
+          <span class="melody-coverage" id="melodyCoverage">코드 반주 전용</span>
           <select id="loopSelect" class="select" aria-label="구간 반복">
             <option value="all">전체 반복</option>
             <option value="none">반복 없음</option>
@@ -353,8 +359,8 @@
   </main>
 
   <footer class="footer">
-    <p><b>저작권 안내</b> · 내장 반주는 코드 진행 기반 실시간 신스 반주이며, 보유하신 MR 파일도 불러와 연습할 수 있습니다. 새찬송가 645장은 장 번호·제목·조·박자와 기본 반주 코드만 수록했고 가사는 싣지 않았습니다(가사 칸에 붙여넣어 자막으로 사용). 성경은 저작재산권이 만료된 개역한글판(1961) 본문입니다. 유튜브 MR 검색은 원곡 반주를 찾아 듣기 위한 링크입니다.</p>
-    <p class="tiny">찬양 MR 스튜디오 · made for 예배와 연습 · <span id="footerBuild">v1.2</span> · 단축키: <b>Space</b> 재생/정지 · <b>↑ ↓</b> 키 이조</p>
+    <p><b>저작권 안내</b> · 내장 반주는 코드 진행을 실제 악기 음원(SoundFont)으로 연주하며, 음원이 막히면 기본 신스로 폴백합니다. 멜로디 가이드는 퍼블릭 도메인 찬송가 5곡에만 담았습니다. 보유하신 MR 파일도 불러와 연습할 수 있습니다. 새찬송가 645장은 장 번호·제목·조·박자와 기본 반주 코드만 수록했고 가사는 싣지 않았습니다(가사 칸에 붙여넣어 자막으로 사용). 성경은 저작재산권이 만료된 개역한글판(1961) 본문입니다. 유튜브 MR 검색은 원곡 반주를 찾아 듣기 위한 링크입니다.</p>
+    <p class="tiny">찬양 MR 스튜디오 · made for 예배와 연습 · <span id="footerBuild">v1.3</span> · 단축키: <b>Space</b> 재생/정지 · <b>↑ ↓</b> 키 이조</p>
   </footer>
 </div>
 
