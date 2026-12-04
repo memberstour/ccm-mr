@@ -61,6 +61,18 @@ async def rms(page, ms=1600):
     )
 
 
+async def visible(page, sel):
+    return await page.evaluate(
+        """(s) => {
+          const el = document.querySelector(s);
+          if (!el || el.hidden) return false;
+          const cs = getComputedStyle(el);
+          return cs.display !== 'none' && cs.visibility !== 'hidden' && el.getBoundingClientRect().height > 0;
+        }""",
+        sel,
+    )
+
+
 async def ensure_playing(page):
     playing = await page.evaluate("() => window.__ccmr.engine.playing")
     if not playing:
@@ -100,9 +112,20 @@ async def main():
         )
         out["ctx_state"] = await page.evaluate("() => window.__ccmr.engine.ctx?.state || 'none'")
         out["audio"] = await rms(page)
-        out["hint_shown"] = await page.evaluate("() => !document.querySelector('#audioHint').hidden")
-        out["hint_text"] = (await page.text_content("#audioHintDetail") or "").strip()[:60]
+        out["hint_shown_first_play"] = await visible(page, "#audioHint")
+        out["hint_detail"] = (await page.text_content("#audioHintDetail") or "").strip()[:70]
+        out["worship_hint"] = await page.evaluate("() => !document.querySelector('#wAudioHint').hidden")
         await page.screenshot(path="test/shots/ios-audio-playing.png")
+
+        # 한 번 닫으면 다시 재생해도 다시 뜨지 않는다
+        await page.click("#audioHintClose")
+        await page.wait_for_timeout(300)
+        out["hint_after_close"] = await visible(page, "#audioHint")
+        await page.evaluate("() => window.__ccmr.engine.stop()")
+        await page.wait_for_timeout(200)
+        await page.click("#playBtn")
+        await page.wait_for_timeout(1600)
+        out["hint_after_replay"] = await visible(page, "#audioHint")
 
         # 정지하면 무음 루프도 놓아 준다 (다른 앱 음악을 막지 않도록)
         await page.click("#playBtn")
@@ -112,7 +135,36 @@ async def main():
         )
         await ctx_iphone.close()
 
-        # ── 2. 전주 · 간주 ──
+        # ── 2. 오디오가 잠긴 상태(자동재생 차단·오류) → 배너로 진단 안내 ──
+        ctx_blocked = await browser.new_context(viewport={"width": 900, "height": 800})
+        page3 = await ctx_blocked.new_page()
+        page3.on("pageerror", lambda e: errors.append(str(e)))
+        await page3.goto(URL, wait_until="networkidle")
+        await page3.wait_for_timeout(400)
+        await page3.uncheck("#countInChk")
+        await page3.click("#playBtn")
+        await page3.wait_for_timeout(500)
+        blocked = await page3.evaluate(
+            """async () => {
+              const e = window.__ccmr.engine;
+              e.stop();
+              await e.ctx.suspend();
+              e.ctx.resume = () => Promise.reject(new Error('blocked by test'));
+              document.querySelector('#playBtn').click();
+              await new Promise((r) => setTimeout(r, 600));
+              return { state: e.ctx.state, playing: e.playing };
+            }"""
+        )
+        await page3.wait_for_timeout(5200)
+        out["blocked"] = blocked
+        out["blocked_hint"] = {
+            "shown": await visible(page3, "#audioHint"),
+            "detail": await page3.text_content("#audioHintDetail"),
+        }
+        await page3.screenshot(path="test/shots/audio-suspended-hint.png")
+        await ctx_blocked.close()
+
+        # ── 3. 전주 · 간주 ──
         ctx = await browser.new_context(viewport={"width": 1440, "height": 960})
         page2 = await ctx.new_page()
         page2.on("pageerror", lambda e: errors.append(str(e)))
@@ -228,7 +280,7 @@ async def main():
         out["playing_before_audio"] = await ensure_playing(page2)
         await page2.wait_for_timeout(500)
         out["audio_with_gaps"] = await rms(page2, 1400)
-        out["hint_with_gaps"] = await page2.evaluate("() => !document.querySelector('#audioHint').hidden")
+        out["hint_with_gaps"] = await visible(page2, "#audioHint")
         await page2.evaluate("() => window.__ccmr.engine.stop()")
 
         # 모바일 폭에서 배너가 화면을 넘지 않는지
@@ -240,7 +292,7 @@ async def main():
               const el = document.querySelector('#audioHint');
               const r = el.getBoundingClientRect();
               return { visible: r.height > 0, right: Math.round(r.right), clientW: document.documentElement.clientWidth,
-                       scrollW: document.documentElement.scrollWidth };
+                       scrollW: document.documentElement.scrollWidth, top: Math.round(r.top), innerH: window.innerHeight };
             }"""
         )
         await page2.screenshot(path="test/shots/mobile-audio-hint.png")

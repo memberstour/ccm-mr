@@ -627,10 +627,20 @@ function syncSessionHold() {
 
 const audioWatch = { timer: null, tries: 0, dismissed: false };
 
+function isIOS() {
+  const ua = navigator.userAgent || '';
+  return /iP(hone|ad|od)/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
 function armAudioWatch() {
   clearTimeout(audioWatch.timer);
   audioWatch.tries = 0;
   audioWatch.timer = setTimeout(audioWatchTick, 1100);
+  /* 아이폰은 무음 스위치로 막힌 소리를 코드로 알아챌 수 없다 → 첫 재생에 한 번 짧게 안내 */
+  if (isIOS() && !audioWatch.dismissed && !audioWatch.tipped) {
+    audioWatch.tipped = true;
+    setTimeout(() => { if (engine.playing && !audioWatch.dismissed) revealAudioHint('ios-tip'); }, 1200);
+  }
 }
 
 /* 마스터 출력에 실제 신호가 있는지 (무음 재생 진단) */
@@ -664,7 +674,11 @@ async function audioWatchTick() {
     await new Promise((r) => setTimeout(r, 260));
   }
   if (!engine.playing) return;
-  if (audioHasSignal()) { hideAudioHint(); return; }
+  if (audioHasSignal()) {
+    /* 첫 재생 팁은 제 타이머로 내려가게 두고, 고장으로 띄운 안내만 신호가 돌아오면 내린다 */
+    if (audioWatch.shownReason !== 'ios-tip') hideAudioHint();
+    return;
+  }
   if (audioWatch.tries++ < 2) {
     audioWatch.timer = setTimeout(audioWatchTick, 900);
     return;
@@ -675,23 +689,34 @@ async function audioWatchTick() {
 function revealAudioHint(reason) {
   const el = $('#audioHint');
   if (!el || audioWatch.dismissed) return;
+  clearTimeout(audioWatch.hideTimer);
   const detail = $('#audioHintDetail');
   if (detail) {
     detail.textContent = reason === 'suspended'
-      ? '이 브라우저가 오디오를 잠그고 있습니다. 아래 ‘다시 시도’를 눌러 보세요.'
-      : '반주는 돌고 있지만 소리가 기기로 나가지 않고 있습니다.';
+      ? '이 브라우저가 오디오를 잠그고 있습니다. ‘다시 시도’를 눌러 보세요.'
+      : reason === 'silent'
+        ? '반주는 돌고 있지만 소리가 기기로 나가지 않고 있습니다. 무음 스위치와 자동 재생 차단을 확인해 주세요.'
+        : '① 옆면 무음 스위치를 해제하고 ② 앱 안의 브라우저라면 Safari로 열어 주세요.';
   }
   el.hidden = false;
   el.classList.add('show');
+  audioWatch.shownReason = reason;
   const wh = $('#wAudioHint');
   if (wh) wh.hidden = false;
   /* 모바일에서는 플레이어 아래라 화면 밖일 수 있으니 보이는 자리로 끌어온다 */
   try { setTimeout(() => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 60); } catch (e) { /* noop */ }
+  /* 첫 재생 팁은 답답하지 않게 잠시 띄웠다 내린다 (진단으로 띄운 경우는 직접 닫을 때까지 유지) */
+  if (reason === 'ios-tip') {
+    clearTimeout(audioWatch.hideTimer);
+    audioWatch.hideTimer = setTimeout(hideAudioHint, 16000);
+  }
 }
 
 function hideAudioHint() {
+  clearTimeout(audioWatch.hideTimer);
+  audioWatch.shownReason = null;
   const el = $('#audioHint');
-  if (el) el.classList.remove('show');
+  if (el) { el.classList.remove('show'); el.hidden = true; }
   const wh = $('#wAudioHint');
   if (wh) wh.hidden = true;
 }
