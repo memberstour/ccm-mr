@@ -210,6 +210,22 @@ async def main():
               "lyricOverrides:", await page.evaluate("() => Object.keys(JSON.parse(localStorage.getItem('ccmr:lyrics')||'{}')).length"),
               "arrangement:", await page.evaluate("() => window.__ccmr.state.arrangement"))
 
+        # 성경 · 낭독 속도 조절 (신규)
+        await page.click(".navbtn[data-view=bible]")
+        await page.wait_for_selector("#verseList .verse", timeout=30000)
+        await page.wait_for_timeout(400)
+        await page.click("#bibleRateUp")
+        await page.wait_for_timeout(200)
+        print("BIBLE RATE:", await page.text_content("#bibleRateVal"),
+              "| stored:", await page.evaluate("localStorage.getItem('ccmr:bible:rate')"),
+              "| tts:", (await page.text_content("#bibleTtsBtn")).strip(),
+              "| overflow:", await page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"))
+        await page.click("#bibleRateDown")
+        await page.wait_for_timeout(150)
+        print("BIBLE RATE back:", await page.text_content("#bibleRateVal"))
+        await page.click(".navbtn[data-view=studio]")
+        await page.wait_for_timeout(300)
+
         # 모바일 390
         await page.set_viewport_size({"width": 390, "height": 844})
         await page.wait_for_timeout(600)

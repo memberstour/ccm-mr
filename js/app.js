@@ -1570,6 +1570,9 @@ function renderHymnDetail(n) {
   }).join('');
 
   const yt = 'https://www.youtube.com/results?search_query=' + encodeURIComponent(`새찬송가 ${h.n}장 ${h.t} MR`);
+  /* 가사는 저작권 때문에 전곡을 싣지 않는다 → 검색으로 찾아 붙여넣을 수 있게 바로가기 */
+  const lyricSearch = 'https://search.naver.com/search.naver?query='
+    + encodeURIComponent(`새찬송가 ${h.n}장 ${h.t} 가사`).replace(/%20/g, '+');
   const hasLyrics = (song.sections || []).some((s) => (s.lyr || []).length);
   const lyricBlock = hasLyrics ? `
     <div class="hd-lyrics">
@@ -1601,6 +1604,7 @@ function renderHymnDetail(n) {
     <div class="hd-actions">
       <button class="btn btn-gold" data-hd="play"><span class="ico">▶</span> 반주 시작</button>
       <button class="btn" data-hd="lyrics">가사 붙여넣기</button>
+      <a class="btn btn-search" data-hd="lyrics-search" href="${lyricSearch}" target="_blank" rel="noopener" title="네이버에서 이 찬송가 가사 찾기">🔍 가사 검색하기</a>
       <a class="btn btn-yt" href="${yt}" target="_blank" rel="noopener">▶ 유튜브 MR 검색</a>
     </div>
     <div class="hd-chords">${secs}</div>

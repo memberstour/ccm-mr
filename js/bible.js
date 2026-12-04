@@ -5,6 +5,10 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const DATA_URL = 'data/bible-krv.json';
 
+/* 낭독 속도 — 기본은 차분하게 0.85× */
+const RATES = [0.6, 0.75, 0.85, 1.0, 1.2];
+const DEFAULT_RATE = 0.85;
+
 const LS = {
   get(k, d) {
     try {
@@ -27,12 +31,23 @@ const state = {
   chapter: 0,
   tab: 'old',
   fontSize: LS.get('fs', 'md'),
+  rate: normalizeRate(LS.get('rate', DEFAULT_RATE)),
   bm: LS.get('bm', []),
   hl: LS.get('hl', {}),
   sel: null,
   results: null,
-  tts: { on: false, paused: false, idx: 0, utt: null, token: 0 }
+  tts: { on: false, paused: false, idx: 0, utt: null, token: 0, ratePending: false }
 };
+
+function normalizeRate(v) {
+  const n = Number(v);
+  if (!isFinite(n)) return DEFAULT_RATE;
+  return RATES.reduce((best, r) => (Math.abs(r - n) < Math.abs(best - n) ? r : best), RATES[0]);
+}
+
+function fmtRate(r) {
+  return (Number.isInteger(r) ? r.toFixed(1) : String(r)) + '×';
+}
 
 /* 오늘의 말씀 후보 — 날짜로 한 구절을 고른다 */
 const TODAY_VERSES = [
@@ -168,6 +183,9 @@ function initBible() {
 
   $('#bibleTtsBtn').addEventListener('click', () => toggleTTS());
   $('#bibleStopBtn').addEventListener('click', () => stopTTS(true));
+  $('#bibleRateDown').addEventListener('click', () => stepRate(-1));
+  $('#bibleRateUp').addEventListener('click', () => stepRate(1));
+  updateRateUI();
 
   $('#bibleSearchGo').addEventListener('click', runSearch);
   $('#bibleSearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); runSearch(); } });
@@ -201,6 +219,38 @@ function setFont(fs) {
   LS.set('fs', fs);
   $('#bibleMain').dataset.fs = fs;
   $$('#bibleMain .font-size button').forEach((b) => b.classList.toggle('active', b.dataset.fs === fs));
+}
+
+/* ── 낭독 속도 ───────────────────────────────────────────── */
+function updateRateUI() {
+  const val = $('#bibleRateVal');
+  if (val) val.textContent = fmtRate(state.rate);
+  const i = RATES.indexOf(state.rate);
+  const down = $('#bibleRateDown'), up = $('#bibleRateUp');
+  if (down) down.disabled = i <= 0;
+  if (up) up.disabled = i >= RATES.length - 1;
+}
+
+function stepRate(dir) {
+  const i = RATES.indexOf(state.rate);
+  const next = RATES[Math.max(0, Math.min(RATES.length - 1, (i < 0 ? RATES.indexOf(DEFAULT_RATE) : i) + dir))];
+  if (next === state.rate) {
+    toast(dir > 0 ? '가장 빠른 속도입니다' : '가장 느린 속도입니다');
+    return;
+  }
+  setRate(next);
+}
+
+/* 속도를 바꾸면 저장하고, 읽는 중이면 지금 읽던 절부터 새 속도로 다시 읽는다 */
+function setRate(rate) {
+  state.rate = normalizeRate(rate);
+  LS.set('rate', state.rate);
+  updateRateUI();
+  const t = state.tts;
+  toast('읽기 속도 ' + fmtRate(state.rate));
+  if (!t.on) return;
+  if (t.paused) { t.ratePending = true; return; }
+  speakFrom(t.idx);
 }
 
 function fmtRef(bi, ci, vi) {
@@ -411,8 +461,11 @@ function toggleTTS() {
   /* iOS: 낭독도 탭 제스처 안에서 오디오 세션을 playback으로 올려야 무음 스위치에 막히지 않는다 */
   try { unlockIOSAudio(); } catch (e) { /* noop */ }
   if (state.tts.on) {
-    if (state.tts.paused) { synth.resume(); state.tts.paused = false; }
-    else { synth.pause(); state.tts.paused = true; }
+    if (state.tts.paused) {
+      if (state.tts.ratePending) { state.tts.ratePending = false; speakFrom(state.tts.idx); return; }
+      synth.resume();
+      state.tts.paused = false;
+    } else { synth.pause(); state.tts.paused = true; }
     updateTtsBtn();
     return;
   }
@@ -426,6 +479,7 @@ function speakFrom(start) {
   stopTTS();
   state.tts.on = true;
   state.tts.paused = false;
+  state.tts.ratePending = false;
   state.tts.idx = Math.max(0, start || 0);
   speakNext();
 }
@@ -443,7 +497,7 @@ function speakNext() {
   const i = t.idx;
   const u = new SpeechSynthesisUtterance(`${i + 1}절. ${verses[i]}`);
   u.lang = 'ko-KR';
-  u.rate = 0.95;
+  u.rate = state.rate;
   u.pitch = 1.0;
   const voice = koreanVoice();
   if (voice) u.voice = voice;
@@ -487,6 +541,7 @@ function stopTTS(manual = false) {
   const synth = window.speechSynthesis;
   state.tts.on = false;
   state.tts.paused = false;
+  state.tts.ratePending = false;
   state.tts.idx = 0;
   state.tts.token += 1;
   state.tts.utt = null;

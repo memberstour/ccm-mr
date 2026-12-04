@@ -133,6 +133,26 @@ async def main():
         out["silent_after_stop"] = await page.evaluate(
             """() => { const el = document.querySelector('audio[playsinline]'); return el ? { paused: el.paused, loop: el.loop } : null; }"""
         )
+        # ── 성경 낭독 속도 조절 — 아이폰 폭에서 조작・저장 ──
+        await page.click(".navbtn[data-view=bible]")
+        await page.wait_for_selector("#verseList .verse", timeout=30000)
+        await page.wait_for_timeout(400)
+        before = await page.text_content("#bibleRateVal")
+        await page.click("#bibleRateUp")
+        await page.wait_for_timeout(200)
+        out["bible_rate"] = {
+            "before": before,
+            "after": await page.text_content("#bibleRateVal"),
+            "stored": await page.evaluate("localStorage.getItem('ccmr:bible:rate')"),
+            "fits": await page.evaluate(
+                """() => { const r = document.querySelector('.tts-rate').getBoundingClientRect();
+                            return r.left >= -1 && r.right <= document.documentElement.clientWidth + 1; }"""
+            ),
+            "overflow": await page.evaluate(
+                "document.documentElement.scrollWidth - document.documentElement.clientWidth"
+            ),
+        }
+        await page.screenshot(path="test/shots/ios-bible-rate.png")
         await ctx_iphone.close()
 
         # ── 2. 오디오가 잠긴 상태(자동재생 차단·오류) → 배너로 진단 안내 ──

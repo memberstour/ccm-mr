@@ -67,6 +67,19 @@ async def main():
         print("DETAIL BARS:", await page.eval_on_selector_all("#hymnDetail .hd-bar", "e=>e.length"))
         await page.screenshot(path=f"{SHOT}/hymn-detail.png")
 
+        # 가사 검색 바로가기 (저작권 때문에 전곡 가사 미탑재 → 네이버 검색으로 찾아 붙여넣기)
+        lyr_link = await page.evaluate("""() => {
+          const a = document.querySelector('#hymnDetail [data-hd="lyrics-search"]');
+          if (!a) return null;
+          return { text: a.textContent.trim(), href: a.href, target: a.target, rel: a.rel,
+                   decoded: decodeURIComponent(a.getAttribute('href')),
+                   nextToPaste: a.previousElementSibling?.textContent.trim() };
+        }""")
+        print("LYRIC SEARCH:", json.dumps(lyr_link, ensure_ascii=False))
+        print("LYRIC SEARCH ok:", bool(lyr_link) and lyr_link["href"].startswith("https://search.naver.com/search.naver?query=")
+              and "새찬송가 305장" in lyr_link["decoded"].replace("+", " ") and lyr_link["decoded"].rstrip().endswith("가사")
+              and lyr_link["target"] == "_blank" and lyr_link["nextToPaste"] == "가사 붙여넣기")
+
         await page.click("#hymnDetail [data-hd=play]")
         await page.wait_for_timeout(1500)
         print("PLAY 305 → view:", await page.evaluate("document.body.dataset.view"),
@@ -230,14 +243,64 @@ async def main():
         await page.wait_for_timeout(500)
         print("TODAY JUMP:", await page.text_content("#bibleTitle"))
 
-        # 음성 낭독 UI (헤드리스에는 음성 엔진이 없을 수 있으므로 상태만 확인)
+        # 음성 낭독 UI (헤드리스에는 음성 엔진이 없으므로 상태만 확인) + 속도 조절
         tts = await page.evaluate("() => ({api: !!window.speechSynthesis, voices: window.speechSynthesis ? window.speechSynthesis.getVoices().length : 0})")
+        print("RATE default:", await page.text_content("#bibleRateVal"),
+              "| stored:", await page.evaluate("localStorage.getItem('ccmr:bible:rate')"),
+              "| down disabled:", await page.is_disabled("#bibleRateDown"),
+              "| up disabled:", await page.is_disabled("#bibleRateUp"))
+
+        # 가짜 음성 엔진으로 rate 전달 · 재생 중 속도 변경을 실제로 확인한다
+        await page.evaluate("""() => {
+          window.__spoken = [];
+          const s = window.speechSynthesis;
+          s.speak = (u) => { window.__spoken.push({text: u.text, rate: u.rate}); window.__lastUtt = u; };
+          s.cancel = () => { window.__cancels = (window.__cancels || 0) + 1; };
+          s.pause = () => { window.__paused = true; };
+          s.resume = () => { window.__paused = false; };
+        }""")
         await page.click("#verseList .verse[data-v='0'] .vnum")
         await page.click("#bibleTtsBtn")
-        await page.wait_for_timeout(1200)
+        await page.wait_for_timeout(300)
         print("TTS api:", json.dumps(tts),
               "| button:", (await page.text_content("#bibleTtsBtn")).strip(),
-              "| speaking marked:", await page.eval_on_selector_all("#verseList .verse.speaking", "e=>e.length"))
+              "| speaking marked:", await page.eval_on_selector_all("#verseList .verse.speaking", "e=>e.length"),
+              "| speak:", json.dumps(await page.evaluate("window.__spoken"), ensure_ascii=False))
+        await page.evaluate("window.__lastUtt.onend()")
+        await page.wait_for_timeout(200)
+        print("TTS next verse:", json.dumps(await page.evaluate("window.__spoken.slice(-1)[0]"), ensure_ascii=False))
+
+        # 재생 중 + → 읽던 절부터 새 속도
+        await page.click("#bibleRateUp")
+        await page.wait_for_timeout(250)
+        print("RATE + (playing):", await page.text_content("#bibleRateVal"),
+              "| stored:", await page.evaluate("localStorage.getItem('ccmr:bible:rate')"),
+              "| again:", json.dumps(await page.evaluate("window.__spoken.slice(-1)[0]"), ensure_ascii=False))
+
+        # 일시정지 중 − → 이어 읽을 때 새 속도로 같은 절부터
+        await page.click("#bibleTtsBtn")
+        await page.wait_for_timeout(150)
+        await page.click("#bibleRateDown")
+        await page.wait_for_timeout(150)
+        print("RATE - (paused):", await page.text_content("#bibleRateVal"),
+              "| label:", (await page.text_content("#bibleTtsBtn")).strip())
+        await page.click("#bibleTtsBtn")
+        await page.wait_for_timeout(250)
+        print("RATE resume:", json.dumps(await page.evaluate("window.__spoken.slice(-1)[0]"), ensure_ascii=False),
+              "| button:", (await page.text_content("#bibleTtsBtn")).strip())
+
+        # 한계값에서 버튼이 잠긴다
+        for _ in range(8):
+            if await page.is_disabled("#bibleRateUp"): break
+            await page.click("#bibleRateUp")
+            await page.wait_for_timeout(100)
+        print("RATE max:", await page.text_content("#bibleRateVal"), "| up disabled:", await page.is_disabled("#bibleRateUp"))
+        for _ in range(8):
+            if await page.is_disabled("#bibleRateDown"): break
+            await page.click("#bibleRateDown")
+            await page.wait_for_timeout(100)
+        print("RATE min:", await page.text_content("#bibleRateVal"), "| down disabled:", await page.is_disabled("#bibleRateDown"))
+
         await page.click("#bibleStopBtn")
         await page.wait_for_timeout(300)
         print("TTS stopped:", (await page.text_content("#bibleTtsBtn")).strip(),
@@ -270,6 +333,8 @@ async def main():
         print("PERSIST fs:", await page.get_attribute("#bibleMain", "data-fs"),
               "| bm:", await page.text_content("#bmCount"),
               "| hl on 요한복음 3:16:", await page.eval_on_selector_all("#verseList .verse.hl", "e=>e.length"),
+              "| rate:", await page.text_content("#bibleRateVal"),
+              "| rate stored:", await page.evaluate("localStorage.getItem('ccmr:bible:rate')"),
               "| title:", await page.text_content("#bibleTitle"))
 
         # ── 6. 모바일 390 ──
@@ -293,6 +358,14 @@ async def main():
               return {scrollW: de.scrollWidth, clientW: de.clientWidth, worst: worst.slice(0, 6)};
             }""")
         print("MOBILE bible:", json.dumps(await overflow(), ensure_ascii=False))
+        print("MOBILE rate:", json.dumps(await page.evaluate("""() => {
+          const box = document.querySelector('.tts-rate');
+          const r = box.getBoundingClientRect();
+          const de = document.documentElement;
+          return {text: document.querySelector('#bibleRateVal').textContent, left: Math.round(r.left),
+                  right: Math.round(r.right), clientW: de.clientWidth, scrollW: de.scrollWidth,
+                  fits: r.width > 0 && r.left >= -1 && r.right <= de.clientWidth + 1};
+        }"""), ensure_ascii=False))
         await page.screenshot(path=f"{SHOT}/mobile-bible.png", full_page=False)
         await page.click(".navbtn[data-view=hymnal]")
         await page.wait_for_timeout(500)

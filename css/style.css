@@ -219,6 +219,8 @@ body::before {
 .btn-ghost { background: transparent; }
 .btn-yt { background: rgba(255, 60, 60, 0.12); border-color: rgba(255, 80, 80, 0.35); color: #ff8f8f; }
 body[data-theme="light"] .btn-yt { color: #c02a2a; }
+.btn-search { background: rgba(90, 165, 255, 0.12); border-color: rgba(90, 165, 255, 0.38); color: #94c2ff; }
+body[data-theme="light"] .btn-search { color: #1a5fbf; }
 .btn.full { width: 100%; margin-top: 10px; }
 .btn .label-short { display: none; }
 .btn.big-tap { height: 52px; font-size: 15px; padding: 0 20px; }
@@ -1496,6 +1498,39 @@ body[data-theme="light"] .book-item:hover { background: rgba(0, 0, 0, 0.035); }
 .font-size button[data-fs="lg"] { font-size: 17px; }
 .font-size button[data-fs="xl"] { font-size: 20px; }
 .font-size button.active { background: var(--gold-soft); color: var(--gold); }
+.tts-rate {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 2px;
+}
+.tts-rate .rate-btn {
+  width: 26px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-soft);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.tts-rate .rate-btn:hover:not(:disabled) { background: var(--gold-soft); color: var(--gold); }
+.tts-rate .rate-btn:disabled { opacity: 0.32; cursor: default; }
+.tts-rate .rate-val {
+  min-width: 44px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--gold);
+  white-space: nowrap;
+}
 #bibleTtsBtn.playing { box-shadow: 0 0 0 3px rgba(255, 200, 107, 0.18); }
 
 .today-verse {
@@ -1641,6 +1676,8 @@ body[data-theme="light"] .verse.hl { background: rgba(255, 206, 96, 0.3); }
   .ch-nav { width: 100%; }
   .ch-nav .select { flex: 1 1 auto; min-width: 0; }
   .bible-tools { width: 100%; justify-content: space-between; }
+  .tts-rate .rate-btn { width: 32px; height: 32px; font-size: 15px; }
+  .tts-rate .rate-val { min-width: 42px; height: 32px; font-size: 12px; }
   #bibleTtsBtn { flex: 1 1 auto; justify-content: center; }
 }
 
