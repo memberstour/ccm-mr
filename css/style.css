@@ -1677,7 +1677,7 @@ body[data-theme="light"] .verse.hl { background: rgba(255, 206, 96, 0.3); }
   opacity: 0.92;
 }
 .kk-line.is-gap .kk-fill { display: none; }
-.w-line.is-gap .kk-base { font-size: 0.34em; color: var(--gold); opacity: 0.95; }
+.w-line.is-gap .kk-base { font-size: 0.5em; color: var(--gold); opacity: 0.95; letter-spacing: -0.02em; }
 
 .gap-switch span { color: var(--gold); font-weight: 600; }
 .gap-switch input:not(:checked) + span { color: var(--muted); font-weight: 500; }
