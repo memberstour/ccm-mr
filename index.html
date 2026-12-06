@@ -50,7 +50,7 @@
 
   <div class="notice-bar" role="note">
     <span class="notice-ico">🎵</span>
-    <p><strong>저작권 안내</strong> · 내장 반주는 코드 진행을 실제 악기 음원(피아노·기타·스트링·베이스·드럼)으로 연주하며, 멜로디 가이드는 퍼블릭 도메인 찬송가 5곡에만 담았습니다. 보유하신 MR 파일도 불러와 연습할 수 있습니다. CCM 곡은 가사 대신 코드·섹션을 수록했고, 가사를 붙여넣으면 노래방 자막이 자동으로 만들어집니다. 새찬송가 645장은 가사 없이 조·박자·기본 반주 코드를, 성경은 퍼블릭 도메인 개역한글판 본문을 담았습니다.</p>
+    <p><strong>저작권 안내</strong> · 내장 반주는 코드 진행을 실제 악기 음원(피아노·기타·스트링·베이스·드럼)으로 연주하며, 멜로디 가이드는 퍼블릭 도메인 찬송가 5곡에만 담았습니다. 보유하신 MR 파일도 불러와 연습할 수 있습니다. CCM 곡은 가사 대신 코드·섹션을 수록했고, 가사를 붙여넣으면 노래방 자막이 자동으로 만들어집니다. 새찬송가 645장은 가사 없이 조·박자·기본 반주 코드를, 성경은 퍼블릭 도메인 개역한글판 본문을 담았습니다. 악보가 없는 곡은 보유하신 악보 사진·PDF를 올려 반주와 함께 볼 수 있습니다.</p>
   </div>
 
   <main class="layout" id="viewStudio">
@@ -82,6 +82,11 @@
         </div>
       </div>
 
+      <div class="stage-tabs" role="tablist" aria-label="가사 · 악보">
+        <button type="button" class="stage-tab active" data-sview="lyric" role="tab" aria-selected="true">🎤 가사</button>
+        <button type="button" class="stage-tab" data-sview="score" role="tab" aria-selected="false">🎼 악보</button>
+      </div>
+
       <div class="karaoke" id="karaokeSong">
         <div class="kk-meta">
           <div class="kk-pill kk-key-badge"><span class="kk-key-label">KEY</span><span class="kk-key">G</span></div>
@@ -95,6 +100,8 @@
         </div>
         <div class="kk-next"></div>
       </div>
+
+      <section class="score-panel" id="scorePanel" aria-label="악보" hidden></section>
 
       <div class="transport">
         <button id="playBtn" class="play-btn" aria-label="재생/정지"><span class="play-ico">▶</span></button>
@@ -359,8 +366,8 @@
   </main>
 
   <footer class="footer">
-    <p><b>저작권 안내</b> · 내장 반주는 코드 진행을 실제 악기 음원(SoundFont)으로 연주하며, 음원이 막히면 기본 신스로 폴백합니다. 멜로디 가이드는 퍼블릭 도메인 찬송가 5곡에만 담았습니다. 보유하신 MR 파일도 불러와 연습할 수 있습니다. 새찬송가 645장은 장 번호·제목·조·박자와 기본 반주 코드만 수록했고 가사는 싣지 않았습니다(가사 칸에 붙여넣어 자막으로 사용). 성경은 저작재산권이 만료된 개역한글판(1961) 본문입니다. 유튜브 MR 검색은 원곡 반주를 찾아 듣기 위한 링크입니다.</p>
-    <p class="tiny">찬양 MR 스튜디오 · made for 예배와 연습 · <span id="footerBuild">v1.3</span> · 단축키: <b>Space</b> 재생/정지 · <b>↑ ↓</b> 키 이조</p>
+    <p><b>저작권 안내</b> · 내장 반주는 코드 진행을 실제 악기 음원(SoundFont)으로 연주하며, 음원이 막히면 기본 신스로 폴백합니다. 멜로디 가이드와 오선보는 퍼블릭 도메인 찬송가 5곡에만 담았습니다. 보유하신 MR 파일도 불러와 연습할 수 있습니다. 새찬송가 645장은 장 번호·제목·조·박자와 기본 반주 코드만 수록했고 가사는 싣지 않았습니다(가사 칸에 붙여넣어 자막으로 사용). 악보가 없는 곡은 보유하신 악보 사진·PDF를 올려 함께 볼 수 있습니다. 성경은 저작재산권이 만료된 개역한글판(1961) 본문입니다. 유튜브 MR 검색은 원곡 반주를 찾아 듣기 위한 링크입니다.</p>
+    <p class="tiny">찬양 MR 스튜디오 · made for 예배와 연습 · <span id="footerBuild">v1.4</span> · 단축키: <b>Space</b> 재생/정지 · <b>↑ ↓</b> 키 이조</p>
   </footer>
 </div>
 
@@ -440,6 +447,15 @@
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<!-- ─────────── 내 악보 크게 보기 ─────────── -->
+<div class="score-viewer" id="scoreViewer" hidden>
+  <div class="sv-bar">
+    <span id="scoreViewerName">내 악보</span>
+    <button class="icon-btn" id="scoreViewerClose" aria-label="닫기">✕</button>
+  </div>
+  <div class="sv-body" id="scoreViewerBody"></div>
+</div>
 
 <script type="module" src="js/app.js"></script>
 </body>

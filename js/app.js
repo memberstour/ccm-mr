@@ -3,10 +3,12 @@ import { SONGS, CATEGORIES } from './data.js';
 import { BackingEngine, ARRANGEMENTS, DEFAULT_LEVELS } from './engine.js';
 import { buildSongLines, autoLayoutLines, linesFromTaps, parseLRC, autoTimeLines, Prompter } from './karaoke.js';
 import { MRPlayer, fmtTime } from './mrplayer.js';
-import { transposeKey, transposeChord, prefersFlat } from './theory.js';
+import { transposeKey, transposeChord, prefersFlat, displayKey } from './theory.js';
 import { loadHymns, hymnsLoaded, hymnList, getHymn, hymnToSong, searchHymns, HYMN_CATS } from './hymns.js';
 import { openBible, loadBible } from './bible.js';
 import { MELODIES } from './melody.js';
+import { leadSheetFromEngine, leadSheetFromSong, renderLeadSheet, renderStaff, highlightScore } from './score.js';
+import { getMyScore, saveMyScore, removeMyScore } from './scores-store.js';
 import { unlockIOSAudio, forcePlaybackSession, holdPlaybackSession, audioStatus } from './audio.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -48,6 +50,7 @@ const state = {
   stripSection: -1,
   overlayOpen: false,
   overlaySource: 'song',
+  stageView: LS.get('stageView', 'lyric') === 'score' ? 'score' : 'lyric',
   mrLines: [],
   mrText: '',
   syncMode: false,
@@ -95,13 +98,13 @@ function catLabel(id) {
 
 function useFlat() {
   const s = currentSong();
-  return s ? prefersFlat(s.key) : false;
+  return s ? prefersFlat(displayKey(s.key, state.shift)) : false;
 }
 
 function keyDisplay() {
   const s = currentSong();
   if (!s) return 'C';
-  return transposeKey(s.key, state.shift, prefersFlat(s.key));
+  return displayKey(s.key, state.shift);
 }
 
 /* ── 테마 ─────────────────────────────────────────────── */
@@ -270,6 +273,7 @@ function renderSong() {
   syncLyricInput();
   loadMixerChecks();
   updateTransportLabels();
+  refreshStudioScore();
   const memo = $('#memoInput');
   if (memo) memo.value = state.memos[song.id] || '';
 
@@ -306,6 +310,7 @@ function deleteCurrentSong() {
   $('#songSub').textContent = '왼쪽 목록에서 찬양을 고르면 반주와 자막이 준비됩니다.';
   renderLibrary();
   renderSetlist();
+  refreshStudioScore();
   toast('삭제했습니다');
 }
 
@@ -508,6 +513,8 @@ function highlightBar(barIndex) {
   $$('#chordStrip .bar-chip').forEach((c) => {
     c.classList.toggle('active', Number(c.dataset.bar) === barIndex);
   });
+  const panel = $('#scorePanel');
+  if (panel && !panel.hidden) highlightScore(panel, barIndex, { scroll: engine.playing });
 }
 
 /* ── 자막 ─────────────────────────────────────────────── */
@@ -804,6 +811,7 @@ async function setGapParts(on) {
   updateTransportLabels(mapped);
   updateSongDisplay(mapped);
   updatePlayUI();
+  refreshStudioScore();
   if (wasPlaying) {
     await engine.start(mapped);
     updatePlayUI();
@@ -824,6 +832,7 @@ function setShift(v) {
   persistSongSetting();
   updateKeyUI();
   renderChordStrip(state.stripSection, true);
+  refreshStudioScore();
   if (engine.playing) updateSongDisplay(engine.getBeat());
   else updateSongDisplay(state.pendingBeat || 0);
 }
@@ -1190,6 +1199,17 @@ function bind() {
     }
   });
 
+  /* 가사 / 악보 전환 */
+  $$('.stage-tab').forEach((b) => {
+    b.addEventListener('click', () => setStageView(b.dataset.sview));
+  });
+  const svClose = $('#scoreViewerClose');
+  if (svClose) svClose.addEventListener('click', closeScoreViewer);
+  const svBox = $('#scoreViewer');
+  if (svBox) {
+    svBox.addEventListener('click', (e) => { if (e.target === svBox || e.target.classList.contains('sv-body')) closeScoreViewer(); });
+  }
+
   /* 재생 */
   $('#playBtn').addEventListener('click', togglePlay);
   $('#countInChk').addEventListener('change', (e) => {
@@ -1468,7 +1488,14 @@ function bind() {
 
   window.addEventListener('resize', () => {
     clearTimeout(window._rw);
-    window._rw = setTimeout(drawWave, 160);
+    window._rw = setTimeout(() => {
+      drawWave();
+      if (state.stageView === 'score') refreshStudioScore();
+      if (hymnScoreHost && document.body.dataset.view === 'hymnal') {
+        const v = scoreViews.get(hymnScoreHost);
+        if (v && v.ctx) refreshScore(hymnScoreHost, v.ctx);
+      }
+    }, 160);
   });
 
   /* 키보드 */
@@ -1533,6 +1560,271 @@ function autoMrLyrics(force = false) {
   state.mrLines = lines;
   mrPrompter.setLines(lines);
   toast('MR 자막 ' + lines.length + '줄');
+}
+
+/* ── 악보 (코드 리드시트 · 오선보 · 내 악보) ─────────── */
+const scoreViews = new WeakMap();
+let hymnScoreHost = null;
+
+function scoreSearchHref(song) {
+  const q = song.hymnNo ? `새찬송가 ${song.hymnNo}장 ${song.title} 악보` : `${song.title} 악보`;
+  return 'https://search.naver.com/search.naver?query=' + encodeURIComponent(q).replace(/%20/g, '+');
+}
+
+function scoreMarkup(ctx) {
+  const song = ctx.song;
+  const hasMel = !!MELODIES[song.melodyId || song.id];
+  const keyName = displayKey(song.key, ctx.semis);
+  const hint = ctx.semis === 0 ? '원곡 ' + song.key : `원곡 ${song.key} · ${ctx.semis > 0 ? '+' : ''}${ctx.semis}`;
+  return `
+    <div class="score-top">
+      <div class="score-key">
+        ${ctx.keyEditable ? '<button type="button" class="step-btn" data-skey="-1" aria-label="키 내리기">−</button>' : ''}
+        <span class="sk-label">KEY</span>
+        <b class="sk-val">${escapeHtml(keyName)}</b>
+        <small class="sk-hint">${escapeHtml(hint)}</small>
+        ${ctx.keyEditable ? '<button type="button" class="step-btn" data-skey="1" aria-label="키 올리기">＋</button><button type="button" class="mini sk-reset" data-skey="0" aria-label="원키로">0</button>' : ''}
+      </div>
+      <div class="score-tools">
+        <a class="btn btn-search" data-ssrch href="${escapeHtml(scoreSearchHref(song))}" target="_blank" rel="noopener" title="네이버에서 이 곡 악보 찾기">🔍 악보 검색하기</a>
+        <label class="btn score-upload" title="아이폰 사진첩의 악보 사진이나 파일의 PDF를 올려 이 곡에 맞춰 크게 봅니다">
+          <span class="ico">📎</span><span class="label">내 악보 올리기</span><span class="label-short">내 악보</span>
+          <input type="file" data-sfile accept="image/*,application/pdf" class="sr-file">
+        </label>
+        <button type="button" class="mini" data-sdel hidden>🗑 내 악보</button>
+      </div>
+    </div>
+    ${hasMel ? `<div class="score-subtabs" role="tablist" aria-label="악보 종류">
+      <button type="button" data-sst="code" class="active" role="tab" aria-selected="true">🎼 코드 악보</button>
+      <button type="button" data-sst="staff" role="tab" aria-selected="false">🎵 오선보</button>
+    </div>` : ''}
+    <div class="my-score" data-myscore hidden></div>
+    <div class="score-body">
+      <div class="lead-sheet" data-leadsheet></div>
+      <div class="staff-wrap" data-staffwrap hidden></div>
+    </div>
+    <p class="score-note">${hasMel
+      ? '🎵 오선보는 퍼블릭 도메인 악보(Open Hymnal · Hymnary.org)의 주선율을 옮겨 그렸습니다. 키를 바꾸면 코드와 음높이·조표가 함께 움직입니다.'
+      : '🎼 코드 악보는 조·박자에 맞춘 기본 반주 코드라 실제 악보의 화성과 다를 수 있습니다. 이 곡은 저작권 보호 대상이라 오선보를 싣지 않았으니, 보유하신 악보 사진·PDF를 올려 반주와 함께 보세요.'}</p>`;
+}
+
+/** 악보 패널을 그린다. ctx = {song, semis, keyEditable, engine?, barGroups?, barClass?, onBar, setSemis} */
+function refreshScore(host, ctx) {
+  if (!host) return;
+  const song = ctx.song;
+  if (!song) { host.innerHTML = ''; host.hidden = true; return; }
+  host.hidden = false;
+  const sig = song.id + '|' + (ctx.kind || '');
+  let v = scoreViews.get(host);
+  if (!v) {
+    v = { sub: 'code', builtSig: null, rec: null, recSong: null, url: null, ctx: null };
+    scoreViews.set(host, v);
+    host.addEventListener('click', (e) => onScoreClick(e, host));
+    host.addEventListener('change', (e) => onScoreChange(e, host));
+  }
+  v.ctx = ctx;
+  if (v.builtSig !== sig) {
+    host.innerHTML = scoreMarkup(ctx);
+    v.builtSig = sig;
+    v.sub = 'code';
+    v.rec = null;
+    v.recSong = null;
+  }
+  const semis = ctx.semis || 0;
+  const shownKey = displayKey(song.key, semis);
+  const flat = prefersFlat(shownKey);
+  const hasMel = !!MELODIES[song.melodyId || song.id];
+
+  /* 키 표시 */
+  const kv = host.querySelector('.sk-val');
+  if (kv) kv.textContent = shownKey;
+  const kh = host.querySelector('.sk-hint');
+  if (kh) kh.textContent = semis === 0 ? '원곡 ' + song.key : `원곡 ${song.key} · ${semis > 0 ? '+' : ''}${semis}`;
+  const srch = host.querySelector('[data-ssrch]');
+  if (srch) srch.href = scoreSearchHref(song);
+
+  /* 코드 악보 */
+  const groups = ctx.barGroups ? ctx.barGroups() : leadSheetFromSong(song);
+  const sheet = host.querySelector('[data-leadsheet]');
+  renderLeadSheet(sheet, groups, { semis, flat, onBar: ctx.onBar, barClass: ctx.barClass });
+
+  /* 오선보 · 코드/오선보 전환 */
+  const staffWrap = host.querySelector('[data-staffwrap]');
+  const tabs = host.querySelectorAll('[data-sst]');
+  if (tabs.length) {
+    tabs.forEach((b) => {
+      const on = b.dataset.sst === v.sub;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  }
+  const showStaff = hasMel && v.sub === 'staff';
+  if (sheet) sheet.hidden = showStaff;
+  if (staffWrap) {
+    staffWrap.hidden = !showStaff;
+    if (showStaff) {
+      renderStaff(staffWrap, { song, keyName: shownKey, semis, flat, engine: ctx.engine, compact: window.innerWidth <= 620 });
+    } else {
+      staffWrap.innerHTML = '';
+    }
+  }
+
+  mountMyScore(host, song, v, sig);
+
+  /* 지금 재생 중인 마디 다시 표시 */
+  if (ctx.engine) {
+    const beat = ctx.engine.playing ? ctx.engine.getBeat() : (ctx.engine.pausedBeat || 0);
+    const bar = ctx.engine.barAt ? ctx.engine.barAt(beat) : null;
+    if (bar) highlightScore(host, ctx.engine.bars.indexOf(bar));
+  }
+}
+
+async function mountMyScore(host, song, v, sig) {
+  const box = host.querySelector('[data-myscore]');
+  const del = host.querySelector('[data-sdel]');
+  if (!box) return;
+  if (v.recSong !== song.id) {
+    v.recSong = song.id;
+    const want = song.id;
+    let rec = null;
+    try { rec = await getMyScore(song.id); } catch (e) { rec = null; }
+    if (v.recSong !== want || v.builtSig !== sig) return;
+    if (v.url) { try { URL.revokeObjectURL(v.url); } catch (e) { /* noop */ } v.url = null; }
+    v.rec = rec;
+    v.url = rec ? rec.url : null;
+  }
+  const rec = v.rec;
+  if (del) del.hidden = !rec;
+  if (!rec) { box.hidden = true; box.innerHTML = ''; return; }
+  box.hidden = false;
+  const isPdf = /pdf/i.test(rec.type || '') || /\.pdf$/i.test(rec.name || '');
+  const name = escapeHtml(rec.name || '내 악보');
+  box.innerHTML = isPdf
+    ? `<div class="ms-head"><span class="ms-name">📄 ${name}</span>
+         <a class="mini" href="${rec.url}" target="_blank" rel="noopener">새 창으로</a></div>
+       <iframe class="ms-pdf" src="${rec.url}#view=FitH" title="내 악보 PDF"></iframe>
+       <p class="hint tiny">PDF가 보이지 않으면 <b>새 창으로</b>를 눌러 주세요. 사진(캡처)으로 올리면 더 크게 볼 수 있습니다.</p>`
+    : `<div class="ms-head"><span class="ms-name">🖼 ${name}</span>
+         <button type="button" class="mini" data-szoom>크게 보기</button></div>
+       <img class="ms-img" src="${rec.url}" alt="${escapeHtml(song.title)} 내 악보">`;
+}
+
+function onScoreClick(e, host) {
+  const v = scoreViews.get(host);
+  const ctx = v && v.ctx;
+  if (!v || !ctx) return;
+  const keyBtn = e.target.closest('[data-skey]');
+  if (keyBtn) {
+    const dir = Number(keyBtn.dataset.skey);
+    const cur = Number(ctx.semis) || 0;
+    const next = dir === 0 ? 0 : Math.max(-6, Math.min(6, cur + dir));
+    if (next !== cur) ctx.setSemis(next);
+    return;
+  }
+  const sub = e.target.closest('[data-sst]');
+  if (sub) {
+    v.sub = sub.dataset.sst === 'staff' ? 'staff' : 'code';
+    refreshScore(host, ctx);
+    return;
+  }
+  const zoom = e.target.closest('[data-szoom]');
+  if (zoom && v.rec && v.url) {
+    openScoreViewer(v.rec.name || '내 악보', v.url);
+    return;
+  }
+  const del = e.target.closest('[data-sdel]');
+  if (del && v.rec) {
+    if (!confirm('올린 내 악보를 삭제할까요?')) return;
+    removeMyScore(ctx.song.id).then(() => {
+      v.rec = null;
+      v.recSong = null;
+      toast('내 악보를 삭제했습니다');
+      refreshScore(host, ctx);
+    });
+  }
+}
+
+async function onScoreChange(e, host) {
+  const input = e.target.closest('input[data-sfile]');
+  if (!input) return;
+  const v = scoreViews.get(host);
+  const ctx = v && v.ctx;
+  if (!v || !ctx) return;
+  const file = input.files && input.files[0];
+  input.value = '';
+  if (!file) return;
+  const ok = /^image\//.test(file.type || '') || /pdf/i.test(file.type || '') || /\.(png|jpe?g|webp|heic|pdf)$/i.test(file.name || '');
+  if (!ok) { toast('사진(PNG·JPG)이나 PDF만 올릴 수 있습니다'); return; }
+  try {
+    const saved = await saveMyScore(ctx.song.id, file);
+    v.recSong = null;
+    toast(saved.store === 'local' ? '내 악보를 저장했습니다 (간이 저장소)' : '내 악보를 저장했습니다');
+    refreshScore(host, ctx);
+  } catch (err) {
+    toast(err && err.code === 'too-big' ? '파일이 너무 큽니다 · 2.4MB 이하로 올려 주세요' : '악보를 저장하지 못했습니다');
+  }
+}
+
+function openScoreViewer(name, url) {
+  const box = $('#scoreViewer');
+  if (!box) return;
+  $('#scoreViewerName').textContent = name;
+  $('#scoreViewerBody').innerHTML = `<img src="${url}" alt="${escapeHtml(name)}">`;
+  box.hidden = false;
+  document.body.classList.add('sv-open');
+}
+
+function closeScoreViewer() {
+  const box = $('#scoreViewer');
+  if (!box) return;
+  box.hidden = true;
+  $('#scoreViewerBody').innerHTML = '';
+  document.body.classList.remove('sv-open');
+}
+
+/* 연주 화면 · 찬송가 상세에서 쓰는 문맥 */
+function studioScoreCtx() {
+  return {
+    kind: 'studio',
+    song: currentSong(),
+    get semis() { return state.shift; },
+    keyEditable: true,
+    engine,
+    barGroups: () => leadSheetFromEngine(engine),
+    onBar: (bar) => {
+      engine.jumpToBeat(bar.startBeat);
+      state.pendingBeat = bar.startBeat;
+      updateTransportLabels();
+      updateSongDisplay(bar.startBeat);
+    },
+    setSemis: (v) => setShift(v)
+  };
+}
+
+function refreshStudioScore() {
+  const host = $('#scorePanel');
+  if (!host || state.stageView !== 'score') return;
+  refreshScore(host, studioScoreCtx());
+}
+
+function setStageView(view, opts = {}) {
+  const v = view === 'score' ? 'score' : 'lyric';
+  if (state.stageView !== v) LS.set('stageView', v);
+  state.stageView = v;
+  $$('.stage-tab').forEach((b) => {
+    const on = b.dataset.sview === v;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  const kk = $('#karaokeSong');
+  if (kk) kk.hidden = v !== 'lyric';
+  const panel = $('#scorePanel');
+  if (panel) panel.hidden = v !== 'score';
+  if (v === 'score') {
+    refreshStudioScore();
+    state.lastActiveBar = null;
+    if (engine.playing) updateSongDisplay(engine.getBeat());
+  }
 }
 
 /* ── 화면 전환 · 새찬송가 645장 ───────────────────────── */
@@ -1633,13 +1925,8 @@ function renderHymnDetail(n) {
   const box = $('#hymnDetail');
   if (!h || !song) { box.innerHTML = '<p class="empty-hint">찬송가 정보를 찾지 못했습니다.</p>'; return; }
 
-  const secs = (song.sections || []).map((sec) => {
-    const bars = String(sec.prog || '').split('|').map((s) => s.trim()).filter(Boolean);
-    return `<div class="hd-sec">
-      <div class="hd-sec-head"><b>${escapeHtml(sec.name)}</b><small>${bars.length}마디 · ${escapeHtml(song.hymnMeter || (song.meter + '/4'))}</small></div>
-      <div class="hd-bars">${bars.map((c, i) => `<span class="hd-bar"><b>${escapeHtml(c)}</b><small>${i + 1}</small></span>`).join('')}</div>
-    </div>`;
-  }).join('');
+  const secs = '';
+  void secs;
 
   const yt = 'https://www.youtube.com/results?search_query=' + encodeURIComponent(`새찬송가 ${h.n}장 ${h.t} MR`);
   /* 가사는 저작권 때문에 전곡을 싣지 않는다 → 검색으로 찾아 붙여넣을 수 있게 바로가기 */
@@ -1680,8 +1967,22 @@ function renderHymnDetail(n) {
       <a class="btn btn-search" data-hd="lyrics-search" href="${lyricSearch}" target="_blank" rel="noopener" title="네이버에서 이 찬송가 가사 찾기">🔍 가사 검색하기</a>
       <a class="btn btn-yt" href="${yt}" target="_blank" rel="noopener">▶ 유튜브 MR 검색</a>
     </div>
-    <div class="hd-chords">${secs}</div>
-    ${lyricBlock}
+    <div class="hd-tabs" role="tablist" aria-label="가사 · 악보">
+      <button type="button" class="hd-tab active" data-htab="score" role="tab" aria-selected="true">🎼 악보</button>
+      <button type="button" class="hd-tab" data-htab="lyric" role="tab" aria-selected="false">🎤 가사</button>
+    </div>
+    <div class="hd-panel" data-hpanel="score">
+      <div class="score-host" data-hscore></div>
+    </div>
+    <div class="hd-panel" data-hpanel="lyric" hidden>
+      ${lyricBlock || `<div class="hd-no-lyric">
+        <p>이 찬송가의 가사는 한국찬송가공회 저작권 때문에 싣지 않습니다. 악보와 코드로 반주하며, 가사는 검색해서 가사 칸에 붙여넣으면 자막이 됩니다.</p>
+        <div class="row wrap">
+          <a class="btn btn-search" href="${lyricSearch}" target="_blank" rel="noopener">🔍 가사 검색하기</a>
+          <button type="button" class="btn" data-hd="lyrics">가사 붙여넣기</button>
+        </div>
+      </div>`}
+    </div>
     <p class="hint hd-tip">${escapeHtml(song.tip || '')}</p>`;
 
   box.querySelectorAll('[data-hd]').forEach((b) => {
@@ -1696,6 +1997,42 @@ function renderHymnDetail(n) {
       if (act === 'next') selectHymn(Math.min(645, h.n + 1), true);
     });
   });
+
+  /* 가사 / 악보 탭 */
+  box.querySelectorAll('[data-htab]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const tab = b.dataset.htab;
+      box.querySelectorAll('[data-htab]').forEach((x) => {
+        const on = x === b;
+        x.classList.toggle('active', on);
+        x.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      box.querySelectorAll('[data-hpanel]').forEach((p) => { p.hidden = p.dataset.hpanel !== tab; });
+    });
+  });
+
+  /* 악보 패널 — 키 조절은 연주 화면과 같은 songSettings 를 쓰므로 반주에도 그대로 적용된다 */
+  const host = box.querySelector('[data-hscore]');
+  if (host) {
+    const id = song.id;
+    const shiftOf = () => Number((state.songSettings[id] || {}).shift) || 0;
+    const ctx = {
+      kind: 'hymn',
+      song,
+      keyEditable: true,
+      barClass: 'hd-bar',
+      get semis() { return shiftOf(); },
+      onBar: (bar) => playHymn(n, { bar }),
+      setSemis: (v) => {
+        const next = Math.max(-6, Math.min(6, Number(v) || 0));
+        state.songSettings[id] = Object.assign({}, state.songSettings[id], { shift: next });
+        LS.set('songSettings', state.songSettings);
+        refreshScore(host, ctx);
+      }
+    };
+    hymnScoreHost = host;
+    refreshScore(host, ctx);
+  }
 }
 
 function playHymn(n, opts = {}) {
@@ -1703,6 +2040,17 @@ function playHymn(n, opts = {}) {
   if (!song) { toast('찬송가 정보를 불러오지 못했습니다'); return; }
   selectSong(song.id);
   setView('studio');
+  if (opts.bar) {
+    setStageView('score', { silent: true });
+    const sec = engine.sections[opts.bar.sectionIdx];
+    const at = sec ? sec.startBeat + (opts.bar.barInSection || 0) * (song.meter || 4) : 0;
+    state.pendingBeat = at;
+    engine.jumpToBeat(at);
+    updateTransportLabels(at);
+    if (opts.autoplay !== false) engine.start(at).then(updatePlayUI).catch(() => {});
+    toast(`새찬송가 ${n}장 · ${song.title} ${opts.bar.n}마디부터`);
+    return;
+  }
   if (opts.autoplay !== false) {
     engine.start(engine.loopRange().start).then(updatePlayUI).catch(() => {});
   }
@@ -1802,9 +2150,11 @@ function boot() {
 
   drawWave();
   if (SONGS.length) selectSong(SONGS[0].id);
+  if (state.stageView === 'score') setStageView('score', { silent: true });
   window.__ccmr = { engine, state, mr, prompter, mrPrompter, wPrompter, setView, playHymn, selectHymn, loadHymns, loadBible, hymnList, getHymn,
     audio: { status: audioStatus, retry: retryAudio, reveal: revealAudioHint, hide: hideAudioHint, hasSignal: audioHasSignal },
     sf: engine.sf, renderSfBadge, renderMelodyUI,
+    score: { setStageView, refreshScore, studioScoreCtx, highlightScore, getMyScore, saveMyScore, removeMyScore },
     setGapParts };
 
   // 콘티에 새찬송가가 담겨 있으면 목록을 미리 받아 둔다

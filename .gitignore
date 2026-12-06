@@ -7,3 +7,5 @@ test/sample-mr.wav
 
 # 빌드 원본 (4.4MB) — tools/build_bible.py 가 아래 URL에서 받는다
 tools/sources/ko_krv.json
+test/sample-score.png
+test/sample-score.pdf

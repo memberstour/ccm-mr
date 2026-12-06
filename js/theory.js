@@ -72,6 +72,15 @@ export function prefersFlat(key) {
   return /b/.test(String(key || ''));
 }
 
+/** 실용적인 조 이름 — 이조 후 G#/Db 처럼 이론적인 조보다 실제 악보에 흔한 이름을 고른다 (G+1 → Ab) */
+const FLAT_PCS = [1, 3, 6, 8, 10];
+export function displayKey(key, semis = 0) {
+  const m = /^([A-G])([#b]?)(m?)$/.exec(String(key || 'C').trim());
+  if (!m) return key;
+  const pc = ((LETTER[m[1]] + (ACC[m[2]] || 0) + semis) % 12 + 12) % 12;
+  return pcName(pc, FLAT_PCS.includes(pc)) + (m[3] || '');
+}
+
 /** 코드 → 미디 노트 배열 (base 옥타브 기준) */
 export function chordVoicing(sym, semis = 0, base = 48) {
   const c = parseChord(sym);

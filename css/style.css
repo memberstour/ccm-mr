@@ -1797,3 +1797,217 @@ body[data-theme="light"] .verse.hl { background: rgba(255, 206, 96, 0.3); }
   color: #ffd79a;
   opacity: 0.9;
 }
+
+/* ── 악보 (가사/악보 전환 · 코드 리드시트 · 오선보 · 내 악보) ───────── */
+.stage-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  align-self: flex-start;
+}
+.stage-tab {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 9px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all .15s;
+}
+.stage-tab:hover { color: var(--text-soft); }
+.stage-tab.active {
+  background: linear-gradient(145deg, rgba(255, 200, 107, 0.24), rgba(255, 160, 70, 0.1));
+  color: var(--gold);
+  box-shadow: inset 0 0 0 1px rgba(255, 200, 107, 0.4);
+}
+body[data-theme="light"] .stage-tab.active { color: #7c4504; }
+
+.score-panel { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.score-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.score-key {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 200, 107, 0.28);
+  background: rgba(255, 200, 107, 0.07);
+}
+.sk-label { font-size: 9.5px; letter-spacing: 0.08em; color: var(--muted); }
+.sk-val { font-family: var(--mono); font-size: 16px; color: var(--gold); line-height: 1; }
+.sk-hint { font-size: 10px; color: var(--muted); font-family: var(--mono); }
+.score-key .step-btn { width: 28px; height: 28px; font-size: 14px; }
+.score-key .sk-reset { height: 26px; min-width: 26px; padding: 0 5px; font-family: var(--mono); }
+.score-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.score-tools .btn { height: 34px; font-size: 12px; padding: 0 11px; }
+.score-upload { cursor: pointer; }
+.score-subtabs { display: inline-flex; gap: 4px; align-self: flex-start; padding: 3px; border-radius: 10px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); }
+.score-subtabs button {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.score-subtabs button.active { background: var(--gold-soft); color: var(--gold); }
+body[data-theme="light"] .score-subtabs button.active { color: #7c4504; }
+
+.score-body { max-height: 58vh; overflow: auto; overflow-x: hidden; padding-right: 2px; scrollbar-width: thin; }
+.lead-sheet { display: flex; flex-direction: column; gap: 12px; }
+.ls-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.ls-head b { font-size: 12px; color: var(--text-soft); }
+.ls-head small { font-family: var(--mono); font-size: 10px; color: var(--muted); }
+.ls-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.ls-bar {
+  position: relative;
+  min-width: 0;
+  min-height: 50px;
+  padding: 6px 7px 13px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  border-left: 2px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-soft);
+  text-align: left;
+  font-family: var(--mono);
+  cursor: pointer;
+  transition: background .14s, border-color .14s;
+}
+body[data-theme="light"] .ls-bar { border-left-color: rgba(24, 28, 38, 0.25); }
+.ls-bar:hover { border-color: var(--line-strong); background: rgba(255, 255, 255, 0.06); }
+.ls-bar.playing {
+  background: linear-gradient(145deg, rgba(255, 200, 107, 0.28), rgba(255, 160, 70, 0.12));
+  border-color: rgba(255, 200, 107, 0.8);
+  box-shadow: 0 0 0 1px rgba(255, 200, 107, 0.25), 0 8px 20px rgba(255, 160, 70, 0.15);
+}
+.ls-chords { display: flex; gap: 4px; flex-wrap: wrap; }
+.ls-chords b { font-size: 13px; font-weight: 700; color: var(--gold); line-height: 1.25; }
+.ls-chords b.alt { opacity: 0.82; }
+.ls-bar small {
+  position: absolute;
+  right: 5px;
+  bottom: 3px;
+  font-size: 8.5px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.ls-bar.static { cursor: default; }
+.ls-bar.static:hover { background: rgba(255, 255, 255, 0.03); border-color: var(--line); }
+.ls-group.ls-gap .ls-head b { color: var(--muted); }
+.ls-group.ls-gap .ls-bar { background: rgba(255, 255, 255, 0.015); }
+.ls-group.ls-gap .ls-chords b { color: var(--text-soft); opacity: 0.75; }
+body[data-theme="light"] .ls-bar.playing { background: linear-gradient(145deg, rgba(214, 140, 30, 0.22), rgba(214, 140, 30, 0.08)); }
+
+.staff-wrap { border-radius: 12px; background: rgba(255, 255, 255, 0.035); padding: 4px 2px; }
+.staff-svg { display: block; width: 100%; height: auto; }
+.staff-line, .staff-bar, .staff-ledger { stroke: var(--text-soft); stroke-width: 1; }
+.staff-bar.end { stroke-width: 2; }
+.staff-clef .clef-path { fill: var(--gold); }
+.staff-acc { fill: var(--text-soft); font-size: 15px; font-family: 'DejaVu Sans', 'Malgun Gothic', serif; }
+.staff-time { fill: var(--text); font-size: 15px; font-weight: 700; font-family: var(--mono); }
+.staff-chord { fill: var(--gold); font-size: 13px; font-weight: 700; font-family: var(--mono); }
+.staff-lyric { fill: var(--text-soft); font-size: 10.5px; font-family: var(--sans); }
+.staff-lyric.line { font-size: 10px; opacity: 0.92; }
+.staff-sec { fill: var(--muted); font-size: 10px; font-weight: 700; }
+.note-head { fill: var(--text); }
+.note-head.open { fill: none; stroke: var(--text); stroke-width: 1.4; }
+.note-stem { stroke: var(--text); stroke-width: 1.3; }
+.note-flag { fill: var(--text); }
+.note-dot { fill: var(--text); }
+.bar-hl { fill: transparent; }
+.bar-hl.playing { fill: rgba(255, 200, 107, 0.16); }
+body[data-theme="light"] .bar-hl.playing { fill: rgba(214, 140, 30, 0.16); }
+
+.score-note { margin: 0; font-size: 11.5px; line-height: 1.6; color: var(--muted); }
+
+.my-score {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 200, 107, 0.28);
+  background: rgba(255, 200, 107, 0.05);
+}
+.ms-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-soft); }
+.ms-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-img { display: block; width: 100%; max-height: 56vh; object-fit: contain; border-radius: 10px; background: #fff; }
+.ms-pdf { display: block; width: 100%; height: 60vh; border: 0; border-radius: 10px; background: #fff; }
+.ms-head .mini, .ms-head a.mini { text-decoration: none; color: var(--text-soft); }
+
+/* 찬송가 상세 가사/악보 탭 */
+.hd-tabs { display: flex; gap: 4px; margin: 0 0 12px; padding: 4px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); width: fit-content; }
+.hd-tab {
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.hd-tab.active { background: linear-gradient(145deg, rgba(255, 200, 107, 0.24), rgba(255, 160, 70, 0.1)); color: var(--gold); box-shadow: inset 0 0 0 1px rgba(255, 200, 107, 0.4); }
+body[data-theme="light"] .hd-tab.active { color: #7c4504; }
+.hd-panel[hidden] { display: none !important; }
+.hd-panel { margin-bottom: 14px; }
+.hd-no-lyric { padding: 12px 2px; }
+.hd-no-lyric p { margin: 0 0 10px; font-size: 12.8px; line-height: 1.7; color: var(--muted); }
+.score-host { min-width: 0; }
+.hd-panel .hd-bar { min-width: 0; text-align: left; }
+
+/* 내 악보 크게 보기 */
+.score-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  background: rgba(4, 6, 10, 0.97);
+}
+.sv-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; color: #f3f5f9; font-size: 13px; }
+.sv-bar .icon-btn { border-color: rgba(255, 255, 255, 0.25); color: #fff; }
+.sv-body { flex: 1 1 auto; overflow: auto; display: grid; place-items: center; padding: 0 8px calc(16px + env(safe-area-inset-bottom)); }
+.sv-body img { max-width: 100%; max-height: 100%; object-fit: contain; background: #fff; border-radius: 8px; }
+body.sv-open { overflow: hidden; }
+
+@media (max-width: 620px) {
+  .score-body { max-height: none; overflow: visible; }
+  .score-tools { width: 100%; }
+  .score-tools .btn { flex: 1 1 auto; justify-content: center; }
+  .ls-grid { gap: 4px; }
+  .ls-bar { padding: 5px 5px 12px; min-height: 46px; }
+  .ls-chords b { font-size: 12px; }
+  .score-key { padding: 4px 8px; }
+  .sk-val { font-size: 15px; }
+  .stage-tabs { width: 100%; justify-content: center; }
+  .stage-tab { flex: 1 1 0; }
+}
+
+/* 파일 선택 input — 라벨을 누르면 열리도록 화면 밖에 두되 포커스는 가능하게 */
+.sr-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+.score-upload { position: relative; }
