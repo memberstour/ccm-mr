@@ -1591,7 +1591,7 @@ function scoreMarkup(ctx) {
           <span class="ico">📎</span><span class="label">내 악보 올리기</span><span class="label-short">내 악보</span>
           <input type="file" data-sfile accept="image/*,application/pdf" class="sr-file">
         </label>
-        <button type="button" class="mini" data-sdel hidden>🗑 내 악보</button>
+        <button type="button" class="mini" data-sdel hidden>🗑 삭제</button>
       </div>
     </div>
     ${hasMel ? `<div class="score-subtabs" role="tablist" aria-label="악보 종류">
