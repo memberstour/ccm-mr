@@ -1707,6 +1707,15 @@ async function mountMyScore(host, song, v, sig) {
     : `<div class="ms-head"><span class="ms-name">🖼 ${name}</span>
          <button type="button" class="mini" data-szoom>크게 보기</button></div>
        <img class="ms-img" src="${rec.url}" alt="${escapeHtml(song.title)} 내 악보">`;
+  const img = box.querySelector('.ms-img');
+  if (img) {
+    img.addEventListener('error', () => {
+      const p = document.createElement('p');
+      p.className = 'hint tiny';
+      p.textContent = '이 사진을 브라우저가 열지 못했습니다. JPG·PNG로 저장해 다시 올려 주세요.';
+      if (img.parentElement) img.parentElement.appendChild(p);
+    }, { once: true });
+  }
 }
 
 function onScoreClick(e, host) {
